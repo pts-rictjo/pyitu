@@ -1,0 +1,75 @@
+import json
+import numpy as np
+import pytest
+from pyitu.atmosphere.fields import AtmosphereMetadata, AtmosphericField
+from pyitu.atmosphere.interpolation import sample_field
+from pyitu.atmosphere.cache import save_tile, load_tile, tile_cache_key
+
+
+def make_field():
+    lat=np.array([0.,1.]); lon=np.array([10.,11.])
+    # Deliberately different altitude coordinates at each corner, top-to-surface order.
+    z=np.empty((2,2,3)); p=np.empty_like(z); t=np.empty_like(z); rho=np.empty_like(z)
+    for i in range(2):
+        for j in range(2):
+            z[i,j]=[10.+i+j,5.+i+j,0.+i+j]
+            p[i,j]=[100.+i+j,500.+i+j,1000.+i+j]
+            t[i,j]=[220.+i+j,260.+i+j,290.+i+j]
+            rho[i,j]=[0.,2.+i+j,8.+i+j]
+    meta=AtmosphereMetadata("test","synthetic",None,None,0.25,0.25,3)
+    return AtmosphericField(lat,lon,z,p,t,rho,meta)
+
+
+def test_spatial_vertical_interpolation_and_pressure_conversion():
+    f=make_field()
+    s=sample_field(f,0.5,10.5,5.5)
+    assert bool(s.valid)
+    assert 550 < float(s.pressure_total_hpa) < 560
+    assert float(s.temperature_k) > 260
+    assert float(s.water_vapour_pressure_hpa) == pytest.approx(float(s.water_vapour_density_g_m3)*float(s.temperature_k)/216.7)
+    assert float(s.pressure_dry_hpa) == pytest.approx(float(s.pressure_total_hpa)-float(s.water_vapour_pressure_hpa))
+
+
+def test_outside_altitude_and_tile_are_invalid():
+    f=make_field()
+    assert not bool(sample_field(f,0.5,10.5,50.).valid)
+    assert not bool(sample_field(f,5.,10.5,5.).valid)
+
+
+def test_tile_cache_roundtrip(tmp_path):
+    f=make_field(); key=tile_cache_key("abc",(0,1),(10,11),.25)
+    path=save_tile(f,tmp_path,key); loaded=load_tile(path)
+    np.testing.assert_array_equal(loaded.altitude_km_amsl,f.altitude_km_amsl)
+    np.testing.assert_array_equal(loaded.pressure_total_hpa,f.pressure_total_hpa)
+    assert loaded.metadata.source_id == "test"
+
+
+def test_era5_annex3_binary_layout_and_regional_read(tmp_path, monkeypatch):
+    import pyitu.atmosphere.sources.era5_annex3 as mod
+    monkeypatch.setattr(mod,"N_LEVEL",3); monkeypatch.setattr(mod,"N_LAT",5); monkeypatch.setattr(mod,"N_LON",7)
+    monkeypatch.setattr(mod,"MAP_SHAPE",(7,5,3)); monkeypatch.setattr(mod,"MAP_BYTES",7*5*3*4)
+    # Values encode longitude, latitude and level; raw order is (lon,lat,level).
+    grid=np.empty((7,5,3),dtype='<f4')
+    for x in range(7):
+        for y in range(5):
+            grid[x,y]=[100*x+10*y+0,100*x+10*y+1,100*x+10*y+2]
+    for filename in ("P.bin","T.bin","WV.bin","Z.bin"):
+        grid.tofile(tmp_path/filename)
+    src=mod.ERA5Annex3Source(tmp_path,verify_size=True)
+    # Latitude -89.75 -> row 1; longitude -179.75 -> col 1.
+    tile=src.load_region((-89.75,-89.5),(-179.75,-179.5),margin_deg=0)
+    assert tile.pressure_total_hpa[0,0,0] == pytest.approx(110.)
+    assert tile.pressure_total_hpa[0,0,2] == pytest.approx(112.)
+
+
+def test_jax_sampler_matches_numpy_and_jit():
+    jax=pytest.importorskip("jax")
+    from pyitu.atmosphere.jax import prepare_jax_field, sample_jax
+    f=make_field(); jf=prepare_jax_field(f)
+    expected=sample_field(f,np.array([.25,.75]),np.array([10.25,10.75]),np.array([5.5,6.5]))
+    fn=jax.jit(lambda a,b,c: sample_jax(jf,a,b,c))
+    got=fn(np.array([.25,.75]),np.array([10.25,10.75]),np.array([5.5,6.5]))
+    np.testing.assert_allclose(np.asarray(got[0]),expected.pressure_total_hpa,rtol=1e-6)
+    np.testing.assert_allclose(np.asarray(got[1]),expected.temperature_k,rtol=1e-6)
+    np.testing.assert_allclose(np.asarray(got[2]),expected.water_vapour_density_g_m3,rtol=1e-6)
+    assert np.asarray(got[-1]).all()

@@ -14,9 +14,7 @@ lic_ = """
    limitations under the License.
 """
 import numpy as np
-from numpy import pi
 import pandas as pd
-import scipy.interpolate as scint
 from .tooling import build_table
 
 __desc__=""" Specific attenuation model for rain for use in prediction methods 
@@ -180,28 +178,64 @@ table5 = """GHz,kH,alphaH,kV,alphaV
 1000,1.3795,0.6396,1.3822,0.6365"""
 table5 = build_table(table5)
 
-def rain_gamma( freqs_GHz , R_mmph , itu_df=table5 , pol=None ):
-    fmax   = np.max( itu_df.index.values )
-    fmin   = np.min( itu_df.index.values )
-    gammas = []
-    if np.sum(freqs_GHz>fmax) + np.sum(freqs_GHz<fmin)>0 :
-        print("\nWARNING: USER FREQUENCY IS OUT OF BOUNDS\n")
-        exit(1)
-    if pol is None :
-        ks = itu_df.loc[:,["kV","kH"]].values.T
-        alphas = itu_df.loc[:,["alphaV","alphaH"]].values.T
-    else :
-        ks = itu_df.loc[:,["k"+pol]].values.T
-        alphas = itu_df.loc[:,["alpha"+pol]].values.T
-    kvh = []
-    for k in ks :
-        cubint = scint.CubicSpline(itu_df.index.values,k)
-        kvh.append(cubint(freqs_GHz))
-    alvh = []
-    for a in alphas :
-        cubint = scint.CubicSpline(itu_df.index.values,a)
-        alvh.append(cubint(freqs_GHz))
-    gamma_rain = []
-    for k,a in zip(kvh,alvh):
-        gamma_rain.append( k * R_mmph**a )
-    return ( np.mean(gamma_rain,0) ) # dB_per_km
+
+def _fit_coefficient(freqs_GHz, table):
+    """Evaluate the P.838-3 regression fit in log10(frequency)."""
+    f = np.asarray(freqs_GHz, dtype=float)
+    if not np.all(np.isfinite(f)) or np.any((f < 1.0) | (f > 1000.0)):
+        raise ValueError("P.838-3 is valid for frequencies from 1 to 1000 GHz")
+    x = np.log10(f)
+    result = np.zeros_like(x, dtype=float)
+    for _, row in table.iterrows():
+        result += row["aj"] * np.exp(-((x - row["bj"]) / row["cj"]) ** 2)
+    if "mk" in table.columns:
+        result += table["mk"].iloc[0] * x + table["ck"].iloc[0]
+        return 10.0 ** result
+    result += table["ma"].iloc[0] * x + table["ca"].iloc[0]
+    return result
+
+
+def rain_coefficients(freqs_GHz, elevation_deg=90.0, polarization_tilt_deg=45.0):
+    """Return effective P.838-3 (k, alpha) for arbitrary polarization tilt."""
+    f = np.asarray(freqs_GHz, dtype=float)
+    theta, tau = np.broadcast_arrays(np.asarray(elevation_deg, dtype=float),
+                                     np.asarray(polarization_tilt_deg, dtype=float))
+    if not np.all(np.isfinite(theta)) or np.any((theta < 0) | (theta > 90)):
+        raise ValueError("Elevation must be finite and in [0, 90] degrees")
+    if not np.all(np.isfinite(tau)):
+        raise ValueError("Polarization tilt must be finite")
+    kh, kv = _fit_coefficient(f, table1), _fit_coefficient(f, table2)
+    ah, av = _fit_coefficient(f, table3), _fit_coefficient(f, table4)
+    c = np.cos(np.deg2rad(theta))**2 * np.cos(2*np.deg2rad(tau))
+    # Geometry dimensions are appended to the frequency dimensions.
+    extra = (None,) * c.ndim
+    kh, kv, ah, av = [np.asarray(v)[(...,) + extra] for v in (kh, kv, ah, av)]
+    k = (kh + kv + (kh-kv)*c) / 2.0
+    alpha = (kh*ah + kv*av + (kh*ah-kv*av)*c) / (2.0*k)
+    return np.squeeze(k), np.squeeze(alpha)
+
+
+def rain_gamma(freqs_GHz, R_mmph, itu_df=None, pol=None,
+               elevation_deg=90.0, polarization_tilt_deg=None):
+    """P.838-3 rain specific attenuation γR (dB/km).
+
+    ``pol`` is H, V, C or None. H/V select horizontal/vertical linear
+    polarization; C/None select circular polarization (45° tilt). For another
+    linear tilt, pass ``polarization_tilt_deg``. ``itu_df`` remains accepted
+    for source compatibility; regression equations (2)-(5) are used.
+    """
+    rain = np.asarray(R_mmph, dtype=float)
+    if not np.all(np.isfinite(rain)) or np.any(rain < 0):
+        raise ValueError("Rain rate must be finite and non-negative")
+    if pol is not None:
+        pol = str(pol).upper()
+        if pol not in {"H", "V", "C"}:
+            raise ValueError("pol must be one of 'H', 'V', 'C', or None")
+    if polarization_tilt_deg is None:
+        tilt = {"H": 0.0, "V": 90.0}.get(pol, 45.0)
+    else:
+        if pol in {"H", "V"}:
+            raise ValueError("Specify either pol or polarization_tilt_deg, not both")
+        tilt = polarization_tilt_deg
+    k, alpha = rain_coefficients(freqs_GHz, elevation_deg, tilt)
+    return k * rain ** alpha

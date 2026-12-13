@@ -602,136 +602,141 @@ TABLE2="""22.235080
 table1_df = pd.DataFrame(np.array([float(f) if len(f)>0 else 0 for f in TABLE1.split('\n')]).reshape(-1,7), columns=["f0","a1","a2","a3","a4","a5","a6"] )
 table2_df = pd.DataFrame(np.array([float(f) if len(f)>0 else 0 for f in TABLE2.split('\n')]).reshape(-1,7), columns=["f0","b1","b2","b3","b4","b5","b6"] )
 
-def linestrength_S(	type = "oxygen",
-			p = 1 , e = 1, T = 300,
-                        data = {"oxygen":table1_df , "water":table2_df} ) :
+def _columns(data, names):
+    """Extract table columns as plain NumPy arrays (pandas is not needed in kernels)."""
+    return [np.asarray(data[name], dtype=float) for name in names]
+
+
+def linestrength_S(type="oxygen", p=1.0, e=1.0, T=300.0,
+                   data=None):
+    """P.676-13 line strengths. p is dry pressure; e is vapour partial pressure."""
+    if data is None:
+        data = {"oxygen": table1_df, "water": table2_df}
+    theta = 300.0 / np.asarray(T, dtype=float)
+    if type == "oxygen":
+        _, a1, a2, *_ = _columns(data[type], ("f0", "a1", "a2", "a3", "a4", "a5", "a6"))
+        return a1 * 1e-7 * np.asarray(p)[..., None] * theta[..., None]**3 * np.exp(a2 * (1.0 - theta[..., None]))
+    if type == "water":
+        _, b1, b2, *_ = _columns(data[type], ("f0", "b1", "b2", "b3", "b4", "b5", "b6"))
+        return b1 * 1e-1 * np.asarray(e)[..., None] * theta[..., None]**3.5 * np.exp(b2 * (1.0 - theta[..., None]))
+    raise ValueError("type must be 'oxygen' or 'water'")
+
+
+def lineshape_F(freq, type="oxygen", p=1.0, e=1.0, T=300.0, data=None):
+    """P.676-13 line-shape factor, vectorized over frequency and atmosphere."""
+    if data is None:
+        data = {"oxygen": table1_df, "water": table2_df}
+    f = np.asarray(freq, dtype=float)
+    if np.any(~np.isfinite(f)) or np.any(f < 0):
+        raise ValueError("Frequency must be finite and non-negative (GHz)")
+    p, e, T, f = np.broadcast_arrays(np.asarray(p, float), np.asarray(e, float), np.asarray(T, float), f)
+    theta = 300.0 / T
+    if type == "oxygen":
+        fi, _, _, a3, a4, a5, a6 = _columns(data[type], ("f0", "a1", "a2", "a3", "a4", "a5", "a6"))
+        width = a3 * 1e-4 * (p[..., None] * theta[..., None]**(0.8-a4) + 1.1*e[..., None]*theta[..., None])
+        width = np.sqrt(width**2 + 2.25e-6)
+        delta = (a5 + a6*theta[..., None]) * 1e-4 * (p+e)[..., None] * theta[..., None]**0.8
+    elif type == "water":
+        fi, _, _, b3, b4, b5, b6 = _columns(data[type], ("f0", "b1", "b2", "b3", "b4", "b5", "b6"))
+        width0 = b3 * 1e-4 * (p[..., None]*theta[..., None]**b4 + b5*e[..., None]*theta[..., None]**b6)
+        width = 0.535*width0 + np.sqrt(0.217*width0**2 + 2.1316e-12*fi**2/theta[..., None])
+        delta = 0.0
+    else:
+        raise ValueError("type must be 'oxygen' or 'water'")
+    ff = f[..., None]
+    return (ff/fi) * ((width-delta*(fi-ff))/((fi-ff)**2+width**2) +
+                      (width-delta*(fi+ff))/((fi+ff)**2+width**2))
+
+
+def ND(freq, p, e, T):
+    """P.676-13 dry continuum N''_D (Debye + pressure-induced nitrogen)."""
+    f, p, e, T = np.broadcast_arrays(np.asarray(freq, float), np.asarray(p, float),
+                                     np.asarray(e, float), np.asarray(T, float))
+    if np.any(f < 0) or np.any(p < 0) or np.any(e < 0) or np.any(T <= 0):
+        raise ValueError("Require f,p,e >= 0 and T > 0")
+    theta = 300.0/T
+    d = 5.6e-4*(p+e)*theta**0.8
+    # Equation (8): the Debye and nitrogen terms are additive inside brackets.
+    with np.errstate(divide="ignore", invalid="ignore"):
+        debye = 6.14e-5 / (d*(1.0+(f/d)**2))
+    nitrogen = 1.4e-12*p*theta**1.5 / (1.0+1.9e-5*f**1.5)
+    # The d=0 limit is zero absorption for a vacuum / zero-pressure profile.
+    debye = np.where(d > 0, debye, 0.0)
+    return f*p*theta**2*(debye+nitrogen)
+
+
+def NbisN(freq, p, e, T):
+    """Dry continuum contribution N''_D(f), retained for API compatibility."""
+    return ND(freq, p, e, T)
+
+
+def _line_sum(freq, type, p, e, T):
+    strengths = linestrength_S(type, p, e, T)
+    shapes = lineshape_F(freq, type, p, e, T)
+    return np.sum(strengths*shapes, axis=-1)
+
+
+def NbisO(freq, p, e, T, bNitrogen=True):
+    """Oxygen line contribution, optionally including the P.676 dry continuum.
+
+    Historically ``bNitrogen=False`` incorrectly returned zero. It now returns
+    the oxygen lines alone; ``bNitrogen=True`` preserves the default combined
+    oxygen + dry-continuum behaviour.
     """
-p : dry air pressure (hPa)
-e : water vapour partial pressure (hPa) (total barometric pressure, ptot = p + e)
-T : temperature (K).
-theta = 300/T
+    oxygen = _line_sum(freq, "oxygen", p, e, T)
+    return oxygen + ND(freq, p, e, T) if bNitrogen else oxygen
+
+
+def NbisWater(freq, p, e, T):
+    """Water-vapour line contribution, including the 1 780 GHz pseudo-line."""
+    return _line_sum(freq, "water", p, e, T)
+
+
+def gasattenuation(freq, p=None, e=None, T=None):
+    """P.676-13 specific gaseous attenuation in dB/km (frequency in GHz).
+
+    ``p`` is dry-air pressure (hPa), ``e`` is water-vapour partial pressure
+    (hPa), and ``T`` is temperature (K). Defaults use the P.835-7 Annex 1
+    profile at 0.1 km, converting its total pressure to dry-air pressure.
+    Scalar and NumPy array frequencies are supported.
     """
-    theta = 300/T
-    S     = []
-    df = data[type]
-    if "oxygen" in type :
-        f0 = df.loc[:,"f0"]
-        a1 = df.loc[:,"a1"]
-        a2 = df.loc[:,"a2"]
-        S  = a1*10**(-7)*p*theta**3*np.exp(a2*(1-theta))
-    if "water" in type :
-        f0 = df.loc[:,"f0"]
-        b1 = df.loc[:,"b1"]
-        b2 = df.loc[:,"b2"]
-        S  = b1*10**(-1)*e*theta**3.5*np.exp(b2*(1-theta))
-    return S
-
-def lineshape_F( freq,	type = "oxygen" ,
-			p = 1 , e = 1, T = 300 , 
-                        data = {"oxygen":table1_df , "water":table2_df}) :
-    """
-p : dry air pressure (hPa)
-e : water vapour partial pressure (hPa) (total barometric pressure, ptot = p + e)
-T : temperature (K).
-theta = 300/T
-    """
-    theta = 300/T
-    S     = []
-    df    = data[type]
-    if "oxygen" in type :
-        fi = df.loc[:,"f0"]
-        a3 = df.loc[:,"a3"]
-        a4 = df.loc[:,"a4"]
-        a5 = df.loc[:,"a5"]
-        a6 = df.loc[:,"a6"]
-        df = a3*10**(-4)*(p*theta**(0.8-a4) + 1.1*e*theta)
-        df = np.sqrt( df**2 + 2.25*10**(-6) )
-        delta = (a5+a6*theta)*10**(-4)*( p + e )*theta**0.8
-
-    if "water" in type :
-        fi = df.loc[:,"f0"]
-        b3 = df.loc[:,"b3"]
-        b4 = df.loc[:,"b4"]
-        b5 = df.loc[:,"b5"]
-        b6 = df.loc[:,"b6"]
-        df = b3*10**(-4)*(p*theta**b4 + b5*e*theta**b6)
-        df = 0.535*df + np.sqrt( 0.217*df**2 + 2.1316*10**(-12)*fi**2/theta )
-        delta = 0
-    f = freq
-    F = f/fi * ( (df-delta*(fi-f))/((fi-f)**2+df**2) + (df-delta*(fi+f))/((fi+f)**2+df**2) )
-    return(F)
+    if p is None:
+        p = default_env[0] - default_env[1]
+    if e is None:
+        e = default_env[1]
+    if T is None:
+        T = default_env[2]
+    f, p, e, T = np.broadcast_arrays(np.asarray(freq, dtype=float),
+                                     np.asarray(p, dtype=float),
+                                     np.asarray(e, dtype=float),
+                                     np.asarray(T, dtype=float))
+    if np.any(~np.isfinite(f)) or np.any((f < 1.0) | (f > 1000.0)):
+        raise ValueError("P.676-13 line-by-line method is valid for 1 <= frequency <= 1000 GHz")
+    if np.any(~np.isfinite(p)) or np.any(~np.isfinite(e)) or np.any(~np.isfinite(T)):
+        raise ValueError("Atmospheric pressure, vapour pressure and temperature must be finite")
+    if np.any(p < 0) or np.any(e < 0) or np.any(T <= 0) or np.any((p+e) <= 0):
+        raise ValueError("Require p,e >= 0, p+e > 0 and T > 0")
+    result = 0.1820*f*(NbisO(f, p, e, T) + NbisWater(f, p, e, T))
+    return float(result) if np.ndim(result) == 0 else result
 
 
-def ND(freq,p,e,T) :
-    """
-p : dry air pressure (hPa)
-e : water vapour partial pressure (hPa) (total barometric pressure, ptot = p + e)
-T : temperature (K).
-theta = 300/T
-d : width paramater for Debye spectrum
-    """
-    f     = freq
-    theta = 300/T
-    d     = 5.6*10**(-4)*( p + e )*theta**0.8
-    ND    = freq * p * theta **2 * (6.14*10**(-5)/(d*(1+(f/d)**2) + 1.4*10**(-12)*p*theta**1.5)/(1+1.9*10**(-5)*f**1.5) )
-    return ( ND )
+# Explicit descriptive alias for new code; the historic API remains unchanged.
+specific_attenuation = gasattenuation
 
-def NbisN(freq,p,e,T) :
-    # ND( f ) is the dry continuum due to pressure-induced nitrogen absorption
-    nd = ND(freq,p,e,T)
-    return( nd )
 
-def NbisO(freq,p,e,T, bNitrogen=True ) :
-    # Oxygen vapour peaks
-    # Sum_i,oxygen Si * Fi
-    # S is the strength of the oxygen line
-    # F is the lineshape of the oxygen line
-    # ND( f ) is the dry continuum due to pressure-induced nitrogen absorption
-    #    often added here by convention
-    S = linestrength_S("oxygen",p,e,T)
-    F = lineshape_F(freq,"oxygen",p,e,T)
-    NbO = np.dot(S,F) + ND(freq,p,e,T) if bNitrogen else 0 
-    return( NbO )
-
-def NbisWater(freq,p,e,T) :
-    # Water vapour peaks
-    # Sum_i,h2o Si * Fi
-    # S is the strength of the water line
-    # F is the lineshape of the water line
-    #
-    S = linestrength_S("water",p,e,T)
-    F = lineshape_F(freq,"water",p,e,T)
-    return( np.dot(S,F) )
-
-def gasattenuation( freq , p=default_env[0] , e=default_env[1] , T=default_env[2]) :
-    gamma = 0.1820 * freq * ( NbisO(freq,p,e,T) + NbisWater(freq,p,e,T) )    
-    return ( gamma )
-
-if __name__=='__main__' :
-    print("GAS")
-    print( table1_df )
-    print( table2_df )
-    env = atmosphere_environment( Z=0.1 )
-    p   = env[0]
-    e   = env[1]
-    T   = env[2]
-    freqs = [f for f in range(1000)]
-    att = []
-    for f in freqs :
-        att.append( gasattenuation(f,p,e,T) )
-
+if __name__ == "__main__":
     import matplotlib.pyplot as plt
-    plt.semilogy(freqs,att)
+    f = np.arange(1.0, 1001.0, 1.0)
+    env = atmosphere_environment(Z=0.0)
+    p_dry = env[0] - env[1]
+    standard = gasattenuation(f, p_dry, env[1], env[2])
+    dry = gasattenuation(f, p_dry, 0.0, env[2])
+    fig, ax = plt.subplots()
+    ax.semilogy(f, standard, label="Standard: 7.5 g/m³ at surface")
+    ax.semilogy(f, dry, label="Dry: 0 g/m³")
+    ax.set(xlabel="Frequency (GHz)", ylabel="Specific attenuation (dB/km)",
+           title="ITU-R P.676-13 Figure 1 reproduction")
+    ax.grid(True, which="both", alpha=0.3)
+    ax.legend()
+    fig.tight_layout()
     plt.show()
-
-    if False :
-        # PLOT THE ENVIRONMENT AT DIFFERENT HEIGHTS IN KM
-        Z = [h for h in range(0,100)]
-        T,P = [],[]
-        for z in Z :
-            env = atmosphere_environment( Z=z )
-            T.append(env[2])
-            P.append(env[0])
-        import matplotlib.pyplot as plt
-        plt.semilogx(P,Z)
-        plt.show()

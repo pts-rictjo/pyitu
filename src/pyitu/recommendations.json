@@ -1,0 +1,280 @@
+{
+  "schema_version": 1,
+  "models": [
+    {
+      "id": "itu-r-p.676-13-annex-1",
+      "recommendation": "ITU-R P.676-13",
+      "revision": "13",
+      "approval": "2022-08",
+      "scope": "Annex 1 line-by-line gaseous specific attenuation (1–1000 GHz), §2.2.1 layered slant integration and §5 grid-point attenuation interpolation",
+      "status": "implemented-with-caveats",
+      "module": "pyitu.p676, pyitu.p676_path, pyitu.atmosphere.jax.propagation",
+      "functions": [
+        "gasattenuation",
+        "specific_attenuation",
+        "NbisO",
+        "NbisWater",
+        "ND",
+        "linestrength_S",
+        "lineshape_F",
+        "slant_path_attenuation",
+        "slant_path_from_source",
+        "slant_path_grid_interpolated",
+        "integrate_path_samples",
+        "atmosphere.jax.p676_slant_path_jax",
+        "atmosphere.jax.integrate_path_samples_jax",
+        "atmosphere.jax.p676_grid_point_slant_path_jax",
+        "integrate_path_batch",
+        "atmosphere.jax.integrate_path_batch_jax",
+        "sample_and_integrate_path_batch",
+        "atmosphere.jax.sample_and_integrate_path_batch_jax"
+      ],
+      "source_url": "https://www.itu.int/rec/R-REC-P.676-13-202208-I",
+      "validation": [
+        "tests/test_p676.py",
+        "tests/test_external_itur.py (optional independent cross-check)",
+        "tests/test_p676_path.py: layer grid, profile integration, grid interpolation, NumPy/JAX parity",
+        "tests/test_p676_path.py: optional ITU-Rpy P.676-13 exact slant-path comparison",
+        "tests/test_path_batch.py: batched station/satellite rays, masking, path-length diagnostics and NumPy/JAX parity",
+        "Prepared-tile sampling plus batch propagation is covered by atmospheric sampling tests and batched path parity tests."
+      ],
+      "limitations": [
+        "Ascending Earth-space path only; descending path not implemented.",
+        "Excess atmospheric path length and atmospheric brightness temperature not implemented.",
+        "Grid-point ERA5 integration is limited to the highest valid model level; no upper-atmosphere extrapolation.",
+        "Independent ITU-Rpy path comparison requires optional dependency and a sea-level P.835 Annex 1 profile.",
+        "Batched spatial-ray integration consumes caller-supplied atmospheric segment states; it does not construct orbital/ground-station geometry, apply antenna patterns or aggregate interference."
+      ]
+    },
+    {
+      "id": "itu-r-p.835-7-annex-1",
+      "recommendation": "ITU-R P.835-7",
+      "revision": "7",
+      "approval": "2024-08",
+      "scope": "Annex 1 global reference atmosphere, geometric heights 0–100 km",
+      "status": "implemented",
+      "module": "pyitu.p835",
+      "functions": [
+        "atmosphere_environment",
+        "geometric_to_geopotential",
+        "geopotential_to_geometric",
+        "water_vapour_density",
+        "dry_air_pressure"
+      ],
+      "source_url": "https://www.itu.int/rec/R-REC-P.835-7-202408-I/en",
+      "validation": [
+        "tests/test_p835.py"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "itu-r-p.835-7-annex-2",
+      "recommendation": "ITU-R P.835-7",
+      "revision": "7",
+      "approval": "2024-08",
+      "scope": "Annex 2 seasonal reference atmospheres at low (15°), mid (45°) and high (60°) latitude anchors, with prescribed linear latitude interpolation; geometric heights 0–100 km",
+      "status": "implemented-with-caveats",
+      "module": "pyitu.p835",
+      "functions": [
+        "seasonal_atmosphere_environment",
+        "jax_backend.p835_seasonal_atmosphere_environment"
+      ],
+      "source_url": "https://www.itu.int/rec/R-REC-P.835-7-202408-I/en",
+      "validation": [
+        "tests/test_p835_seasonal.py: anchor values, latitude interpolation, hemisphere mapping and physical ranges",
+        "tests/test_p835_seasonal_jax.py: NumPy/JAX parity, broadcasting, jit and vmap"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "itu-r-p.835-7-annex-3-era5",
+      "recommendation": "ITU-R P.835-7",
+      "revision": "7",
+      "approval": "2024-08",
+      "scope": "Annex 3 ERA5 1991–2020 mean monthly and annual gridded vertical profiles; regional field loading and spatial/vertical interpolation",
+      "status": "implemented-with-caveats",
+      "module": "pyitu.atmosphere",
+      "functions": [
+        "ERA5Annex3Source",
+        "AtmosphereSource",
+        "sample_field",
+        "atmosphere.jax.prepare_jax_field",
+        "atmosphere.jax.sample_jax",
+        "slant_path_from_source",
+        "slant_path_grid_interpolated",
+        "atmosphere.jax.p676_slant_path_jax"
+      ],
+      "source_url": "https://www.itu.int/rec/R-REC-P.835-7-202408-I/en",
+      "validation": [
+        "tests/test_atmosphere.py: binary layout, regional extraction, per-column vertical interpolation, bilinear interpolation, cache round-trip, JAX parity/JIT"
+      ],
+      "limitations": [
+        "Climatological means, not time-dependent weather.",
+        "No automatic download or extraction; caller supplies the official Part files.",
+        "Bilinear horizontal and linear per-column vertical interpolation; no terrain correction or antimeridian-crossing single tile.",
+        "P.676 grid-point integration does not extrapolate above the highest valid ERA5 model level."
+      ]
+    },
+    {
+      "id": "itu-r-p.838-3",
+      "recommendation": "ITU-R P.838-3",
+      "revision": "3",
+      "approval": "2005-03",
+      "scope": "Specific attenuation model for rain for use in prediction methods",
+      "status": "implemented-with-caveats",
+      "module": "pyitu.p838",
+      "functions": [
+        "rain_coefficients",
+        "rain_gamma",
+        "jax_backend.p838_rain_coefficients",
+        "jax_backend.p838_rain_gamma"
+      ],
+      "source_url": "https://www.itu.int/rec/R-REC-P.838/en",
+      "validation": [
+        "tests/test_p838.py: regression coefficients checked against Table 5 and equations (2)-(5)"
+      ],
+      "limitations": [
+        "The JAX kernel is float32 by default under the standard JAX precision policy; configure x64 at application level if tighter numerical parity is required. rain_gamma pol=None now explicitly means circular polarization (45-degree tilt); legacy callers relying on the former arithmetic mean of H/V attenuation should select their intended polarization explicitly."
+      ]
+    },
+    {
+      "id": "itu-r-f.699-9",
+      "recommendation": "ITU-R F.699-9",
+      "revision": "9",
+      "approval": "2026-02",
+      "scope": "Reference radiation patterns of fixed wireless system antennas for coordination studies, implemented recommends 2.1, 2.2 and 2.4",
+      "status": "partial",
+      "module": "pyitu.antennas",
+      "functions": [
+        "f699_9"
+      ],
+      "source_url": "https://www.itu.int/rec/R-REC-F.699-9-202602-I",
+      "validation": [
+        "tests/test_antennas.py"
+      ],
+      "limitations": [
+        "Recommends 2.3 (100 MHz–1 GHz) is not implemented."
+      ]
+    },
+    {
+      "id": "itu-r-s.1528-1",
+      "recommendation": "ITU-R S.1528-1",
+      "revision": "1",
+      "approval": "2026-08",
+      "scope": "NGSO satellite antenna reference patterns; recommends 1.2 and simplified recommends 1.3",
+      "status": "partial",
+      "module": "pyitu.antennas",
+      "functions": [
+        "s1528_1",
+        "s1528_1_orbit_class"
+      ],
+      "source_url": "https://www.itu.int/rec/R-REC-S.1528-1-202608-I/en",
+      "validation": [
+        "tests/test_antennas.py"
+      ],
+      "limitations": [
+        "Coverage is limited to the implemented masks and documented input assumptions; not every recommendation option is represented."
+      ]
+    },
+    {
+      "id": "itu-r-s.465-6",
+      "recommendation": "ITU-R S.465-6",
+      "revision": "6",
+      "approval": "2010-01",
+      "scope": "Reference radiation pattern of earth-station antennas in the fixed-satellite service",
+      "status": "implemented-with-caveats",
+      "module": "pyitu.antennas",
+      "functions": [
+        "s465",
+        "p465"
+      ],
+      "source_url": "https://www.itu.int/rec/R-REC-S.465/en",
+      "validation": [
+        "tests/test_antennas.py"
+      ],
+      "limitations": [
+        "Check implementation notes and applicability conditions for the selected receiving/transmitting case."
+      ]
+    },
+    {
+      "id": "itu-r-s.672-4",
+      "recommendation": "ITU-R S.672-4",
+      "revision": "4",
+      "approval": "1997-09",
+      "scope": "Satellite antenna radiation patterns for use as design objectives in FSS geostationary satellites",
+      "status": "implemented-with-caveats",
+      "module": "pyitu.antennas",
+      "functions": [
+        "s672_4",
+        "s672"
+      ],
+      "source_url": "https://www.itu.int/rec/R-REC-S.672-4-199709-I/en",
+      "validation": [
+        "tests/test_antennas.py"
+      ],
+      "limitations": [
+        "s672 is retained as a compatibility wrapper with the historic full-width beamwidth convention; prefer s672_4."
+      ]
+    },
+    {
+      "id": "itu-r-f.699-8-legacy",
+      "recommendation": "ITU-R F.699-8",
+      "revision": "8",
+      "approval": "2018-01",
+      "scope": "Historical fixed-service antenna reference pattern",
+      "status": "legacy",
+      "module": "pyitu.antennas",
+      "functions": [
+        "f699",
+        "f699_8"
+      ],
+      "source_url": "https://www.itu.int/rec/R-REC-F.699-8/en",
+      "validation": [
+        "tests/test_antennas.py"
+      ],
+      "limitations": [
+        "Superseded; use f699_9 when its applicability conditions are met."
+      ]
+    },
+    {
+      "id": "itu-r-s.1528-0-legacy",
+      "recommendation": "ITU-R S.1528-0",
+      "revision": "0",
+      "approval": "2001-06",
+      "scope": "Historical NGSO satellite antenna reference pattern",
+      "status": "legacy",
+      "module": "pyitu.antennas",
+      "functions": [
+        "s1528",
+        "s1528_0"
+      ],
+      "source_url": "https://www.itu.int/rec/R-REC-S.1528-0/en",
+      "validation": [
+        "tests/test_antennas.py"
+      ],
+      "limitations": [
+        "Superseded by S.1528-1; retained for reproducibility only."
+      ]
+    },
+    {
+      "id": "tabulated-antenna-pattern-v1",
+      "recommendation": null,
+      "revision": null,
+      "approval": null,
+      "scope": "Generic user-supplied rectangular co-/cross-polar gain grid; not itself an ITU-R recommendation",
+      "status": "implemented",
+      "module": "pyitu.antenna_patterns",
+      "functions": [
+        "AntennaPattern",
+        "tabulated_pattern_gain_numpy"
+      ],
+      "source_url": null,
+      "validation": [
+        "tests/test_antenna_patterns.py"
+      ],
+      "limitations": [
+        "One frequency slice; rectangular grid; no phase, polarisation-basis rotation or irregular mesh interpolation."
+      ]
+    }
+  ]
+}

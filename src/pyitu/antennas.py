@@ -22,7 +22,7 @@ Recommendations ITU-R S.466, ITU-R S.483, ITU-R S.523 and ITU-R S.735, receiving
 antenna reference patterns no worse than stated in those Recommendations should apply
 
 
-def f699( freq , phi , D , Gmax = None , GI = None, phi_r = None , phi_m = None , bF1245 = False )
+def f699( freq , phi , D , Gmax = None , GI = None, phi_r = None , phi_m = None , bF1245 = False ):
         - freq in GHz
         - phi in degrees
         - D in meters
@@ -32,8 +32,8 @@ def f699( freq , phi , D , Gmax = None , GI = None, phi_r = None , phi_m = None 
         | phi_m sidelobe position (gain dependent shift)
         | bF1245 boolean sets calculation to corresponding ITU-F.1245 pattern for comparison
  
-Recommendation ITU-R F.699
-(01/2018)
+Recommendation ITU-R F.699-8
+(01/2018; historical implementation)
 Reference radiation patterns for fixed
 wireless system antennas for use in
 coordination studies and interference
@@ -64,6 +64,12 @@ Transmitting	76
 
 def ap30B( freq , phi , D ,
 	  bVerbose = False , antenna_efficiency = 0.7 ) :
+    if not np.isfinite(freq) or freq <= 0 or not np.isfinite(D) or D <= 0:
+        raise ValueError("Require positive finite frequency and dish diameter")
+    if not np.isfinite(phi) or not 0 <= phi <= 180:
+        raise ValueError("Require 0 <= off-axis angle <= 180 degrees")
+    if not np.isfinite(antenna_efficiency) or not 0 < antenna_efficiency <= 1:
+        raise ValueError("Antenna efficiency must be in (0, 1]")
     #
     desc_ = Appendix 30B reference Earth station antenna pattern.
 Recommendation ITU-R S.580-6 reference Earth station antenna pattern.
@@ -84,6 +90,12 @@ Transmitting \t	606
 
 def ap30Baeq29( freq , phi , D , coefA = 29 ,
 		bVerbose = False , antenna_efficiency = 0.7 ) :
+    if not np.isfinite(freq) or freq <= 0 or not np.isfinite(D) or D <= 0:
+        raise ValueError("Require positive finite frequency and dish diameter")
+    if not np.isfinite(phi) or not 0 <= phi <= 180:
+        raise ValueError("Require 0 <= off-axis angle <= 180 degrees")
+    if not np.isfinite(antenna_efficiency) or not 0 < antenna_efficiency <= 1:
+        raise ValueError("Antenna efficiency must be in (0, 1]")
 		- freq in GHz
         - phi in degrees
         - D in meters
@@ -104,6 +116,10 @@ def help() :
     print(__desc__)
 
 def ap8( freq , phi , D , bVerbose = False ) :
+    if not np.isfinite(freq) or freq <= 0 or not np.isfinite(D) or D <= 0:
+        raise ValueError("Require positive finite frequency and dish diameter")
+    if not np.isfinite(phi) or not 0 <= phi <= 180:
+        raise ValueError("Require 0 <= off-axis angle <= 180 degrees")
     #
     # AP8 : https://www.itu.int/en/ITU-R/software/Documents/ant-pattern/APL_DOC_BY_PATTERN_NAME/APERR_001V01.pdf
     #
@@ -123,21 +139,22 @@ for maximum antenna gain greater than 9.3 dB.
     kD    = k / D
     Dk    = 1 / kD
     bCase = Dk >= 100
-    phi   = 0 if phi<0 else 180 if phi>180 else phi
 
     Gmax  = 20 * np.log10(Dk) + 7.7
+    if Gmax <= 9.3:
+        raise ValueError("AP8 is specified only for maximum gain greater than 9.3 dBi")
     G1    = 2 + 15 * np.log10(Dk)
     phi_m = 20 * kD * np.sqrt(Gmax-G1)
     phi_b = 48
     phi_r = 15.85*kD**0.6 if bCase else 100*kD
 
 
-    if phi_b < phi_r : 
-        print("Warning:: Phib () is less than Phir ().")
+    if phi_b < phi_r:
+        raise ValueError("Unsupported AP8 geometry: phi_r exceeds phi_b")
 
     constants = {True:tuple((32,0,-10)),False:tuple((52,-10,10))}[bCase]
 
-    phicase = 1*int(phi < phi_m) + 2*int(phi >= phi_m and phi < phi_r) + 3*int(phi_r <= phi and phi < phi_b) + 4*int(phi_b<phi)
+    phicase = 1*int(phi < phi_m) + 2*int(phi >= phi_m and phi < phi_r) + 3*int(phi_r <= phi and phi < phi_b) + 4*int(phi_b<=phi)
 
     match  phicase :
         case 1:
@@ -180,7 +197,6 @@ Transmitting \t	606
     kD    = k / D
     Dk    = 1 / kD
     bCase = Dk >= 50
-    phi   = 0 if phi<0 else 180 if phi>180 else phi
 
     Gmax  = 10 * np.log10( Dk**2 * np.pi**2 * antenna_efficiency )
     G1    = 2 + 15 * np.log10( Dk ) if Dk<50 else -21 + 25 * np.log10(Dk) if Dk<100 else -1 + 15 * np.log10(Dk)
@@ -190,8 +206,7 @@ Transmitting \t	606
     phi_r = 15.85*kD**0.6 if Dk>=100 else 100*kD
 
     if Gmax < G1 :
-        print ("ERROR: UNSUPPORTED Gmax<G1 COMPLEX")
-        coefA = 29
+        raise ValueError("Unsupported antenna geometry: peak gain is below the first-sidelobe level")
     if phi_b < phi_r : 
         print ("ERROR: Phib () is less than Phir ().")
 
@@ -200,7 +215,7 @@ Transmitting \t	606
     phicase =	1*int(phi < phi_m) + 2*int(phi >= phi_m and phi < phi_r) +\
 		3*int(phi_r <= phi and phi < phi_b) * int(not bCase) +\
                 ( 3*int(phi_r <= phi and phi < 19.95) + 5*int(19.95 <= phi and phi < phi_b)  ) * int( bCase ) +\
-		4*int(phi_b<phi)
+		4*int(phi_b<=phi)
 
     match  phicase :
         case 1:
@@ -253,9 +268,10 @@ BR software sets antenna efficiency to 0.7 for technical examination.
     kD    = k / D
     Dk    = 1 / kD
     bCase = Dk >= 100
-    phi   = 0 if phi<0 else 180 if phi>180 else phi
 
-    if Dk > 100 :
+    if coefA not in (29, 32):
+        raise ValueError("coefA must be 29 or 32")
+    if Dk > 100:
         coefA = 29
 
     Gmax  = 10 * np.log10( Dk**2 * np.pi**2 * antenna_efficiency )
@@ -264,15 +280,14 @@ BR software sets antenna efficiency to 0.7 for technical examination.
     phi_b = 10 ** ( (coefA + 10)/25 )
     phi_r = 15.85*kD**0.6 if bCase else 100*kD
 
-    if coefA != 29 and coefA != 32 :
-        print("WARNING: UNSUPPORTED coefA SETTING TO 29")
-        coefA = 29
-    if phi_b < phi_r : 
-        print("Warning:: Phib () is less than Phir ().")
+    if Gmax < G1:
+        raise ValueError("Unsupported antenna geometry: Gmax is below G1")
+    if phi_b < phi_r:
+        raise ValueError("Unsupported antenna geometry: phi_r exceeds phi_b")
 
     constants = {True:tuple((0,0,-10)),False:tuple((20,-10,10))}[bCase]
 
-    phicase = 1*int(phi < phi_m) + 2*int(phi >= phi_m and phi < phi_r) + 3*int(phi_r <= phi and phi < phi_b) + 4*int(phi_b<phi)
+    phicase = 1*int(phi < phi_m) + 2*int(phi >= phi_m and phi < phi_r) + 3*int(phi_r <= phi and phi < phi_b) + 4*int(phi_b<=phi)
 
     match  phicase :
         case 1:
@@ -288,7 +303,12 @@ BR software sets antenna efficiency to 0.7 for technical examination.
     return (G)
 
 
-def f699( freq , phi , D , Gmax = None , GI = None, phi_r = None , phi_m = None , bF1245 = False )
+def f699( freq , phi , D , Gmax = None , GI = None, phi_r = None , phi_m = None , bF1245 = False ):
+    """Historical F.699-8 (2018) reference pattern; not F.699-9 (2026)."""
+    if not np.isfinite(freq) or not 0.1 <= freq <= 86:
+        raise ValueError("This F.699-8 implementation is limited to 0.1-86 GHz")
+    if not np.isfinite(D) or D <= 0 or not np.isfinite(phi) or not 0 <= phi <= 180:
+        raise ValueError("Require D > 0 and off-axis angle 0 <= phi <= 180 degrees")
     k = c0/(freq*10**9)
 
     if GI is None :
@@ -298,12 +318,18 @@ def f699( freq , phi , D , Gmax = None , GI = None, phi_r = None , phi_m = None 
         # Implements ITU-R F.1245 / F.699 NOTE
         Gmax = 20.0*np.log10(D/k) + 7.7
 
-    if phi_r is None or phi_m is None :
-        # Implements ITU-R F.1245 / F.699
-        factor = 12.02 if bF1245 else 15.85
+    factor = 12.02 if bF1245 else 15.85
+    if phi_r is None:
         phi_r = factor * (k/D)**0.6
+    if phi_m is None:
+        if Gmax < GI:
+            raise ValueError("Gmax must be >= GI to calculate phi_m")
         phi_m = 20*(k/D) * np.sqrt(Gmax-GI)
 
+    if not np.isfinite(Gmax) or not np.isfinite(GI) or not np.isfinite(phi_r) or not np.isfinite(phi_m):
+        raise ValueError("Antenna pattern parameters must be finite")
+    if Gmax < GI or phi_r < 0 or phi_m < 0:
+        raise ValueError("Require Gmax >= GI and non-negative phi_r / phi_m")
     bLow = freq>=1 and freq<=70
 
     if D/k > 100 :
@@ -311,7 +337,9 @@ def f699( freq , phi , D , Gmax = None , GI = None, phi_r = None , phi_m = None 
         constants = { tuple((True,True))  : [29,-13] , tuple((False,True)) : [29,-23] ,
                       tuple((True,False)) : [32,-10] , tuple((False,False)): [32,-20] }
 
-        if phi>0 and phi<phi_m :
+        if phi == 0:
+            G = Gmax
+        elif phi < phi_m:
             G = Gmax - 2.5*10**(-3) * (D/k * phi)**2
         if phi >= phi_m and phi < np.max([phi_m,phi_r]) :
             G = GI
@@ -326,7 +354,9 @@ def f699( freq , phi , D , Gmax = None , GI = None, phi_r = None , phi_m = None 
                       tuple((True,False)) : [52,-10,1.0] , tuple((False,False)): [52,0,1.0] }
 
         phi_L = 100*k/D
-        if phi>0 and phi<phi_m :
+        if phi == 0:
+            G = Gmax
+        elif phi < phi_m:
             G = Gmax - 2.5*10**(-3) * (D/k * phi)**2
         if phi >= phi_m and phi < phi_L :
             G = GI
@@ -343,57 +373,76 @@ def s465(freq , phi , D ,
 def p465( freq , phi , D ,
           bVerbose = False , bLegacy = False) :
 
+    if not np.isfinite(freq) or not 2 <= freq <= 31:
+        raise ValueError("S.465-6 reference pattern is defined for 2-31 GHz")
+    if not np.isfinite(D) or D <= 0 or not np.isfinite(phi) or not 0 <= phi <= 180:
+        raise ValueError("Require D > 0 and off-axis angle 0 <= phi <= 180 degrees")
     k = c0/(freq*10**9)
     if bLegacy :
+        if D/k > 100:
+            raise ValueError("The S.465-6 legacy Note 4 pattern is limited to D/lambda <= 100")
         phimin = 100*k/D
-        G = 52 - 10*np.log10(D/k) - 25*np.log10(phi) if phi >=phimin and phi<48 else 10 - 10 *np.log10(D/k)
-        return G
+        if phi < phimin:
+            raise ValueError(f"S.465 sidelobe model is not defined below phi_min={phimin:g} degrees")
+        return 52 - 10*np.log10(D/k) - 25*np.log10(phi) if phi < 48 else 10 - 10*np.log10(D/k)
 
-    if D/k>=50 :
-        phimin = np.max([1,100*k/D])
-    else :
-        phimin = np.max([2,114*(k/D)**1.09])
+    if D/k >= 50:
+        phimin = max(1.0, 100*k/D)
+    elif D/k < 33.3:
+        # S.465-6 Note 5: use 2.5 degrees for receiving antennas below 33.3.
+        phimin = 2.5
+    else:
+        phimin = max(2.0, 114*(k/D)**1.09)
     if bVerbose :
         print ( phimin , D/k )
-    if freq >= 2 and freq < 31 :
-        if phi >= phimin and freq < 48 :
-            G = 32 - 25*np.log10(phi) # ϕmin ≤ ϕ < 48°
-        if phi > 48 and phi<=180 :
-            G = -10
-    return G
+    if phi < phimin:
+        raise ValueError(f"S.465 sidelobe model is not defined below phi_min={phimin:g} degrees")
+    if phi <= 48:
+        return 32 - 25*np.log10(phi)  # phi_min <= phi <= 48 degrees
+    return -10.0
 
-def s672( Gmax , phi , phi0 , Ls = –20 ):
-    desc_ = """Recommendation ITU-R S.672-4 space station antenna pattern for
-use as a designe objective in the FSS employing geostationary
-satellites. For Ls = -20 dB. For Ls = -10 dB.
+def s672_4(Gmax, phi, psi0, Ls=-20):
+    """ITU-R S.672-4 single-feed circular-beam pattern.
 
-    Name \t: APSREC408V01 APSREC407V01
-    Type \t: Single feed circular beams. 
-	    Ls = -10 dB for use in article 22, table 22-2.
-		Ls = -20 dB for use in article 22, tables 22-2 and 22-3.
-
-     S.672 \t: https://www.itu.int/en/ITU-R/software/Documents/ant-pattern/APL_DOC_BY_PATTERN_NAME/APSREC408V01.pdf
-           \t: https://www.itu.int/en/ITU-R/software/Documents/ant-pattern/APL_DOC_BY_PATTERN_NAME/APSREC407V01.pdf
-
-    https://www.itu.int/dms_pubrec/itu-r/rec/s/R-REC-S.672-4-199709-I!!PDF-E.pdf
+    ``psi0`` is the *half* 3-dB beamwidth in degrees, as defined in S.672-4.
+    ``Ls`` is the near-in-sidelobe level relative to peak gain. S.672-4 gives
+    -20, -25 and -30 dB; -10 dB is retained as the ITU Antenna Pattern
+    Library's commonly used extension.
     """
-    a = {-20:2.58,-10:1.83}[Ls]
+    if Ls not in (-10, -20, -25, -30):
+        raise ValueError("Ls must be one of -10, -20, -25 or -30 dB")
+    if not np.isfinite(Gmax) or not np.isfinite(phi) or not np.isfinite(psi0):
+        raise ValueError("Gmax, phi and psi0 must be finite")
+    if psi0 <= 0 or not 0 <= phi <= 180:
+        raise ValueError("Require psi0 > 0 and 0 <= phi <= 180 degrees")
+    a = {-10: 1.83, -20: 2.58, -25: 2.88, -30: 3.16}[Ls]
     b = 6.32
-	pp0 = phi/phi0
-    if pp0 < 0 :
-        print ("ERROR: Not recognized value")
-    if  pp0 <= a/2 :
-        G = Gmax - 12 * pp0**2
-    elif pp0 <= b/2 :
-        G = Gmax + Ls
-    elif b/2 < pp0 :
-        G = Gmax + Ls + 20 - 25 * np.log10( 2*pp0 )
-    if G < 0 :
-        G = 0
-    return G
+    x = phi / psi0
+    psi1 = psi0 * 10.0 ** ((Gmax + Ls + 20.0) / 25.0)
+    if x <= a:
+        gain = Gmax - 3.0*x**2
+    elif x <= b:
+        gain = Gmax + Ls
+    elif phi <= psi1:
+        gain = Gmax + Ls + 20.0 - 25.0*np.log10(x)
+    else:
+        gain = 0.0
+    return max(0.0, float(gain))
+
+
+def s672(Gmax, phi, phi0, Ls=-20):
+    """Backward-compatible S.672 wrapper where ``phi0`` is full 3-dB width.
+
+    New code should use :func:`s672_4` and pass the half-power beamwidth
+    ``psi0`` explicitly, matching the terminology in Recommendation S.672-4.
+    """
+    return s672_4(Gmax, phi, phi0/2.0, Ls)
 
 
 def s1528( Gmax , phi ):
+    """Legacy S.1528-0 (2001) pattern; superseded by S.1528-1 (2026)."""
+    if not np.isfinite(Gmax) or not np.isfinite(phi) or not 0 <= phi <= 180:
+        raise ValueError("Require finite Gmax and 0 <= phi <= 180 degrees")
     desc_ = """ Recommendation ITU-R S.1528-0 space station antenna pattern for
 non-GSO satellites operating in FSS below 30 GHz. Recommends 1.2
 
@@ -403,7 +452,7 @@ non-GSO satellites operating in FSS below 30 GHz. Recommends 1.2
 
     https://www.itu.int/dms_pubrec/itu-r/rec/s/R-REC-S.1528-0-200106-I!!PDF-E.pdf
     """
-    Ln	= -15 dB
+    Ln = -15.0  # dB
     z	= 1
 
     a	= 2.58
@@ -413,7 +462,9 @@ non-GSO satellites operating in FSS below 30 GHz. Recommends 1.2
     Y		= b*psib*10**( 0.04*(Gmax-15) )
 
     G1,G2,G3,G4,G5 = 0,0,0,0,0
-    if phi>0 and phi <= a*psib :
+    if phi == 0:
+        G1 = Gmax
+    elif phi <= a*psib :
         G1 = Gmax - 3 * (phi/psib)**1.5
     elif phi <= b * psib :
         G2 = Gmax - 15
@@ -432,3 +483,151 @@ if __name__=='__main__':
     print("ANTENNAS")
     help()
     print ( p465( freq=2 , phi=15 , D=1.0 , bVerbose=True ) )
+
+
+# Explicit versioned aliases for reproducibility.
+f699_8 = f699
+s1528_0 = s1528
+
+
+def f699_9(freq, phi, D, Gmax=None):
+    """ITU-R F.699-9 (02/2026) reference pattern for FWS antennas.
+
+    Parameters
+    ----------
+    freq : float or array_like
+        Frequency in GHz. This implementation covers 1 to 174.8 GHz.
+    phi : float or array_like
+        Off-axis angle in degrees, 0 to 180.
+    D : float
+        Antenna diameter in metres.
+    Gmax : float, optional
+        Peak gain in dBi. If omitted, estimated as 20 log10(D/lambda) + 7.7.
+
+    The function implements recommends 2.1/2.2 (D/lambda >100 and <=100)
+    and 2.4 (86 to 174.8 GHz). It intentionally does not implement the
+    separate 100 MHz to 1 GHz branch (recommends 2.3).
+    """
+    f = np.asarray(freq, dtype=float)
+    p = np.asarray(phi, dtype=float)
+    if np.any(~np.isfinite(f)) or np.any((f < 1.0) | (f > 174.8)):
+        raise ValueError("F.699-9 implementation supports 1 to 174.8 GHz")
+    if not np.isfinite(D) or D <= 0 or np.any(~np.isfinite(p)) or np.any((p < 0) | (p > 180)):
+        raise ValueError("Require D > 0 and finite off-axis angles in [0, 180] degrees")
+    f, p = np.broadcast_arrays(f, p)
+    wavelength = c0 / (f * 1e9)
+    x = D / wavelength
+    gm = 20.0*np.log10(x) + 7.7 if Gmax is None else np.broadcast_to(np.asarray(Gmax, float), f.shape)
+    if np.any(~np.isfinite(gm)):
+        raise ValueError("Gmax must be finite")
+    g1 = 2.0 + 15.0*np.log10(x)
+    if np.any(gm < g1):
+        raise ValueError("Peak gain must be at least the first sidelobe gain")
+    phim = 20.0*np.sqrt(np.maximum(gm-g1, 0.0))/x
+    phir = 15.85*x**(-0.6)
+    high = f >= 70.0
+    large = x > 100.0
+    out = np.empty(f.shape, dtype=float)
+
+    # Main beam and first sidelobe plateau.
+    main = p < phim
+    out[main] = (gm - 2.5e-3*(x*p)**2)[main]
+    plateau = (~main) & (p < np.maximum(phim, phir)) & large
+    out[plateau] = g1[plateau]
+
+    # D/lambda > 100: constant reference sidelobe envelope.
+    m = large & ~main & ~plateau
+    lim = np.where(high, 120.0, 48.0)
+    logpart = m & (p < lim)
+    out[logpart] = (32.0 - 25.0*np.log10(np.maximum(p[logpart], 1e-300)))
+    floor = m & ~logpart
+    out[floor] = np.where(high[floor], -20.0, -10.0)
+
+    # D/lambda <= 100: transition at 100 lambda/D, then scaled envelope.
+    small = ~large
+    theta1 = 100.0/x
+    plateau2 = small & ~main & (p < theta1)
+    out[plateau2] = g1[plateau2]
+    log2 = small & ~main & ~plateau2 & (p < lim)
+    out[log2] = (52.0 - 10.0*np.log10(x[log2]) - 25.0*np.log10(np.maximum(p[log2], 1e-300)))
+    floor2 = small & ~main & ~plateau2 & ~log2
+    out[floor2] = -10.0*np.log10(x[floor2])
+    return float(out) if out.ndim == 0 else out
+
+
+def s1528_1(freq, phi, Gmax, psi_b, LN=-20.0, *, beam_axis_ratio=1.0,
+            far_sidelobe=0.0, back_lobe=None):
+    """ITU-R S.1528-1 recommends 1.2 multiple-beam NGSO reference pattern.
+
+    ``psi_b`` is the half-power beamwidth (half the 3-dB beamwidth) in
+    degrees in the plane of interest. ``beam_axis_ratio`` is major/minor
+    beam-axis ratio z (>=1). ``freq`` is accepted for API consistency and
+    reserved for future wavelength-derived beamwidth helpers; this mask is
+    angular once psi_b is supplied. Supports LN=-15,-20,-25,-30 dB.
+    """
+    if not np.isfinite(freq) or not 0 < freq < 30:
+        raise ValueError("S.1528-1 applies below 30 GHz; frequency must be positive")
+    if LN not in (-15, -20, -25, -30):
+        raise ValueError("LN must be -15, -20, -25 or -30 dB")
+    vals = (Gmax, psi_b, beam_axis_ratio, far_sidelobe)
+    if any(not np.isfinite(v) for v in vals) or psi_b <= 0 or beam_axis_ratio < 1:
+        raise ValueError("Require finite Gmax, psi_b, far_sidelobe and axis ratio >= 1")
+    p = np.asarray(phi, dtype=float)
+    if np.any(~np.isfinite(p)) or np.any((p < 0) | (p > 180)):
+        raise ValueError("Off-axis angle must be in [0, 180] degrees")
+    z = float(beam_axis_ratio)
+    coeff = {-15: 1.4, -20: 1.0, -25: 0.6, -30: 0.4}[LN]
+    radicand = 1.0-coeff*np.log10(z)
+    if radicand <= 0:
+        raise ValueError("beam_axis_ratio is outside the validity of the S.1528-1 a-coefficient")
+    a = 2.58*np.sqrt(radicand)
+    b = 6.32
+    lb = max(15.0 + LN + 0.25*Gmax + 5.0*np.log10(z), 0.0) if back_lobe is None else float(back_lobe)
+    if not np.isfinite(lb):
+        raise ValueError("back_lobe must be finite")
+    x = p/psi_b
+    y = b*psi_b*10.0**(0.04*(Gmax+LN-far_sidelobe))
+    out = np.empty_like(p, dtype=float)
+    m1 = x <= a
+    out[m1] = Gmax - 3.0*x[m1]**1.5
+    m2 = (x > a) & (x <= 0.5*b)
+    out[m2] = Gmax + LN + 20.0*np.log10(z)
+    m3 = (x > 0.5*b) & (x <= b)
+    out[m3] = Gmax + LN
+    m4 = (x > b) & (p <= y)
+    out[m4] = Gmax + LN + 25.0*np.log10(b*psi_b) - 25.0*np.log10(p[m4])
+    m5 = (p > y) & (p <= 90.0)
+    out[m5] = far_sidelobe
+    m6 = p > 90.0
+    out[m6] = lb
+    return float(out) if out.ndim == 0 else out
+
+
+def s1528_1_orbit_class(freq, phi, Gmax, psi_b, orbit_class="LEO", *, far_sidelobe=0.0):
+    """S.1528-1 recommends 1.3 simplified LEO/MEO pattern (D/lambda < 35).
+
+    ``psi_b`` is half the 3-dB beamwidth in degrees. ``orbit_class`` is
+    ``'LEO'`` or ``'MEO'``. The equations are the explicit simplified mask
+    in recommends 1.3, not the multiple-beam mask in recommends 1.2.
+    """
+    if not np.isfinite(freq) or not 0 < freq < 30:
+        raise ValueError("S.1528-1 applies below 30 GHz")
+    if orbit_class.upper() not in ("LEO", "MEO"):
+        raise ValueError("orbit_class must be 'LEO' or 'MEO'")
+    if not np.isfinite(Gmax) or not np.isfinite(psi_b) or psi_b <= 0 or not np.isfinite(far_sidelobe):
+        raise ValueError("Require finite Gmax, positive psi_b and finite far_sidelobe")
+    p = np.asarray(phi, dtype=float)
+    if np.any(~np.isfinite(p)) or np.any((p < 0) | (p > 180)):
+        raise ValueError("Off-axis angle must be in [0, 180] degrees")
+    leo = orbit_class.upper() == "LEO"
+    ls = -6.75 if leo else -12.0
+    y = (1.5 if leo else 2.0)*psi_b
+    z = y*10.0**(0.04*(Gmax+ls-far_sidelobe))
+    out = np.empty_like(p, dtype=float)
+    main = p <= y
+    out[main] = Gmax - 3.0*(p[main]/psi_b)**2
+    side = (p > y) & (p <= z)
+    out[side] = Gmax + ls - 25.0*np.log10(p[side]/y)
+    out[~(main | side)] = far_sidelobe
+    return float(out) if out.ndim == 0 else out
+

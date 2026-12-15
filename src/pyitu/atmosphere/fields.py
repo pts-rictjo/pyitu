@@ -26,6 +26,7 @@ class AtmosphericState:
     water_vapour_pressure_hpa: Any
     pressure_dry_hpa: Any
     valid: Any = True
+    lower_boundary_extension_used: Any = None
 
 @dataclass(frozen=True)
 class AtmosphericField:
@@ -37,6 +38,7 @@ class AtmosphericField:
     temperature_k: np.ndarray
     water_vapour_density_g_m3: np.ndarray
     metadata: AtmosphereMetadata
+    lower_boundary_extension_mask: np.ndarray | None = None
 
     def __post_init__(self):
         lat = np.asarray(self.latitudes_deg)
@@ -48,6 +50,10 @@ class AtmosphericField:
                 raise ValueError(f"{name} must have shape (n_latitude, n_longitude, n_level)")
             if a.shape[2] < 2:
                 raise ValueError("at least two vertical levels are required")
+        if self.lower_boundary_extension_mask is not None:
+            mask = np.asarray(self.lower_boundary_extension_mask, dtype=bool)
+            if mask.shape != np.asarray(self.altitude_km_amsl).shape:
+                raise ValueError("lower_boundary_extension_mask must match the atmospheric field shape")
         if lat.ndim != 1 or lon.ndim != 1 or lat.size < 2 or lon.size < 2:
             raise ValueError("latitude and longitude axes must be 1-D with at least two points")
 

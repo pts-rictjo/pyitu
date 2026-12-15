@@ -42,6 +42,9 @@ def sample_field(field: AtmosphericField, latitude_deg, longitude_deg, altitude_
     inside = ((latf >= field.latitudes_deg[0]) & (latf <= field.latitudes_deg[-1]) &
               (lonf >= field.longitudes_deg[0]) & (lonf <= field.longitudes_deg[-1]))
     outputs = [np.full(latf.shape, np.nan, dtype=float) for _ in range(3)]
+    extension_used = np.zeros(latf.shape, dtype=bool)
+    extension_mask = (None if field.lower_boundary_extension_mask is None else
+                      np.asarray(field.lower_boundary_extension_mask, dtype=bool))
     for k in range(latf.size):
         if not inside[k]:
             continue
@@ -54,7 +57,17 @@ def sample_field(field: AtmosphericField, latitude_deg, longitude_deg, altitude_
             for iy, ix, weight in corners:
                 if weight == 0:
                     continue
-                v = _vertical(field.altitude_km_amsl[iy,ix], array[iy,ix], altf[k])
+                z_column = field.altitude_km_amsl[iy,ix]
+                values_column = array[iy,ix]
+                v = _vertical(z_column, values_column, altf[k])
+                if extension_mask is not None:
+                    marked = extension_mask[iy, ix] & np.isfinite(z_column) & np.isfinite(values_column)
+                    native = (~extension_mask[iy, ix]) & np.isfinite(z_column) & np.isfinite(values_column)
+                    if np.any(marked) and np.any(native):
+                        z_marked = float(np.min(np.asarray(z_column)[marked]))
+                        z_native = float(np.min(np.asarray(z_column)[native]))
+                        if z_marked <= altf[k] < z_native:
+                            extension_used[k] = True
                 if not np.isfinite(v):
                     acc = np.nan
                     break
@@ -63,7 +76,8 @@ def sample_field(field: AtmosphericField, latitude_deg, longitude_deg, altitude_
     p,t,rho = [x.reshape(shape) for x in outputs]
     e = rho*t/216.7
     valid = np.isfinite(p) & np.isfinite(t) & np.isfinite(rho) & (p >= e) & (rho >= 0)
-    return AtmosphericState(p,t,rho,np.broadcast_to(alt,shape),e,p-e,valid)
+    return AtmosphericState(p,t,rho,np.broadcast_to(alt,shape),e,p-e,valid,
+                            extension_used.reshape(shape))
 
 def extend_field_lower_boundary(field: AtmosphericField, minimum_altitude_km_amsl: float,
                                 *, max_extension_m: float = 50.0):
@@ -102,6 +116,7 @@ def extend_field_lower_boundary(field: AtmosphericField, minimum_altitude_km_ams
     synthetic_p = np.full_like(synthetic_z, np.nan)
     synthetic_t = np.full_like(synthetic_z, np.nan)
     synthetic_r = np.full_like(synthetic_z, np.nan)
+    synthetic_mask = np.zeros((ny, nx, 1), dtype=bool)
     extended = []
     rejected = []
     already_covered = 0
@@ -140,6 +155,7 @@ def extend_field_lower_boundary(field: AtmosphericField, minimum_altitude_km_ams
             synthetic_p[iy, ix, 0] = pressure_target
             synthetic_t[iy, ix, 0] = temperature
             synthetic_r[iy, ix, 0] = rho
+            synthetic_mask[iy, ix, 0] = True
             extended.append({"latitude_deg": float(field.latitudes_deg[iy]),
                              "longitude_deg": float(field.longitudes_deg[ix]),
                              "gap_m": float(gap_m),
@@ -151,7 +167,10 @@ def extend_field_lower_boundary(field: AtmosphericField, minimum_altitude_km_ams
         np.concatenate((synthetic_z, z0), axis=2),
         np.concatenate((synthetic_p, p0), axis=2),
         np.concatenate((synthetic_t, t0), axis=2),
-        np.concatenate((synthetic_r, r0), axis=2), field.metadata)
+        np.concatenate((synthetic_r, r0), axis=2), field.metadata,
+        np.concatenate((synthetic_mask,
+                        np.zeros_like(z0, dtype=bool) if field.lower_boundary_extension_mask is None
+                        else np.asarray(field.lower_boundary_extension_mask, dtype=bool)), axis=2))
     report = {"method": "constant_temperature_constant_water_vapour_density_hydrostatic_pressure",
               "is_itu_r_p835_extrapolation": False,
               "minimum_altitude_km_amsl": target,

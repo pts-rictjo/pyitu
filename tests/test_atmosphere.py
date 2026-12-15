@@ -224,3 +224,107 @@ def test_coverage_diagnostic_ignores_zero_weight_corners():
     report = diagnose_field_coverage(field, 0.0, 10.0, 5.0)
     assert report["samples"][0]["valid"]
     assert len(report["samples"][0]["corners"]) == 1
+
+
+def test_explicit_lower_boundary_extension_is_opt_in_and_column_local():
+    from pyitu.atmosphere.interpolation import extend_field_lower_boundary
+    f = make_field()
+    # Make the lowest valid boundary differ by corner while preserving the
+    # original field and strict no-extrapolation behaviour.
+    z = f.altitude_km_amsl.copy()
+    p = f.pressure_total_hpa.copy()
+    t = f.temperature_k.copy()
+    rho = f.water_vapour_density_g_m3.copy()
+    z[..., -1] = np.array([[0.035, 0.028], [0.029, 0.028]])
+    field = type(f)(f.latitudes_deg, f.longitudes_deg, z, p, t, rho, f.metadata)
+    assert not bool(sample_field(field, 0.5, 10.5, 0.025).valid)
+
+    extended, report = extend_field_lower_boundary(field, 0.025, max_extension_m=20)
+    state = sample_field(extended, 0.5, 10.5, 0.025)
+    assert bool(state.valid)
+    assert report["extended_column_count"] == 4
+    assert report["rejected_column_count"] == 0
+    assert report["is_itu_r_p835_extrapolation"] is False
+    assert report["max_applied_extension_m"] == pytest.approx(10.0)
+    # Hydrostatic continuation raises pressure toward lower altitude; T and
+    # water-vapour density are held at each column's lowest valid values.
+    assert extended.pressure_total_hpa[0, 0, 0] > field.pressure_total_hpa[0, 0, -1]
+    assert extended.temperature_k[0, 0, 0] == field.temperature_k[0, 0, -1]
+    assert extended.water_vapour_density_g_m3[0, 0, 0] == field.water_vapour_density_g_m3[0, 0, -1]
+    # The source object remains untouched.
+    assert field.altitude_km_amsl.shape == f.altitude_km_amsl.shape
+
+
+def test_lower_boundary_extension_refuses_long_gaps_and_keeps_strict_default():
+    from pyitu.atmosphere.interpolation import extend_field_lower_boundary
+    f = make_field()
+    extended, report = extend_field_lower_boundary(f, -0.1, max_extension_m=50)
+    assert report["extended_column_count"] == 0
+    assert report["rejected_column_count"] == 4
+    assert not bool(sample_field(extended, 0.5, 10.5, -0.1).valid)
+    assert not bool(sample_field(f, 0.5, 10.5, -0.1).valid)
+
+
+def test_lower_boundary_extension_numpy_jax_parity():
+    jax = pytest.importorskip("jax")
+    from pyitu.atmosphere.interpolation import extend_field_lower_boundary
+    from pyitu.atmosphere.jax import prepare_jax_field, sample_jax
+    f = make_field()
+    z = f.altitude_km_amsl.copy()
+    z[..., -1] = 0.0
+    f = type(f)(f.latitudes_deg, f.longitudes_deg, z, f.pressure_total_hpa,
+                f.temperature_k, f.water_vapour_density_g_m3, f.metadata)
+    extended, _ = extend_field_lower_boundary(f, -0.005, max_extension_m=10)
+    expected = sample_field(extended, np.array([0.25, 0.75]),
+                            np.array([10.25, 10.75]), np.array([-0.005, -0.005]))
+    jf = prepare_jax_field(extended)
+    fn = jax.jit(lambda a, b, c: sample_jax(jf, a, b, c))
+    got = fn(np.array([0.25, 0.75]), np.array([10.25, 10.75]),
+             np.array([-0.005, -0.005]))
+    np.testing.assert_allclose(np.asarray(got[0]), expected.pressure_total_hpa, rtol=1e-6)
+    np.testing.assert_allclose(np.asarray(got[1]), expected.temperature_k, rtol=1e-6)
+    np.testing.assert_allclose(np.asarray(got[2]), expected.water_vapour_density_g_m3, rtol=1e-6)
+    assert np.asarray(got[-1]).all()
+
+
+def test_stockholm_era5_profile_extract_short_gap_extension(tmp_path):
+    import json
+    from pathlib import Path
+    from pyitu.atmosphere.interpolation import extend_field_lower_boundary
+    from pyitu.atmosphere.fields import AtmosphereMetadata, AtmosphericField
+    profile_path = Path('/mnt/data/stockholm_era5_profiles.json')
+    if not profile_path.exists():
+        pytest.skip('uploaded Stockholm profile extract is not mounted')
+    payload = json.loads(profile_path.read_text())
+    profiles = payload['profiles']
+    keys = ['59.25,18.00', '59.25,18.25', '59.50,18.00', '59.50,18.25']
+    lat = np.array([59.25, 59.50])
+    lon = np.array([18.00, 18.25])
+    shape = (2, 2, 138)
+    z = np.empty(shape); p = np.empty(shape); t = np.empty(shape); rho = np.empty(shape)
+    for (iy, ix), key in zip(((0,0),(0,1),(1,0),(1,1)), keys):
+        item = profiles[key]
+        z[iy,ix] = item['altitude_km_amsl']
+        p[iy,ix] = item['pressure_total_hpa']
+        t[iy,ix] = item['temperature_k']
+        rho[iy,ix] = item['water_vapour_density_g_m3']
+    source_meta = payload['source']
+    meta = AtmosphereMetadata(source_meta['source_id'], source_meta['description'],
+        source_meta['period'], source_meta['reference'],
+        source_meta['latitude_resolution_deg'], source_meta['longitude_resolution_deg'],
+        source_meta['vertical_levels'], source_meta['temporal_kind'])
+    field = AtmosphericField(lat, lon, z, p, t, rho, meta)
+    # The source profile is strictly uncovered at 25 m for all four corners.
+    assert not bool(sample_field(field, 59.33257, 18.07, 0.025).valid)
+    extended, report = extend_field_lower_boundary(field, 0.025, max_extension_m=20)
+    state = sample_field(extended, 59.33257, 18.07, 0.025)
+    assert bool(state.valid)
+    assert report['extended_column_count'] == 4
+    assert report['rejected_column_count'] == 0
+    assert report['max_applied_extension_m'] == pytest.approx(10.019, abs=0.01)
+    # The 33 m ray sample needs only the one north-west corner bridged.
+    extended_33, report_33 = extend_field_lower_boundary(field, 0.033, max_extension_m=20)
+    state_33 = sample_field(extended_33, 59.33166, 18.07, 0.033)
+    assert bool(state_33.valid)
+    assert report_33['extended_column_count'] == 1
+    assert report_33['already_covered_column_count'] == 3

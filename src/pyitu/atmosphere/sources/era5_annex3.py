@@ -53,6 +53,16 @@ class ERA5Annex3Source:
             h.update(f"{name}:{st.st_size}:{st.st_mtime_ns}".encode())
         return h.hexdigest()
 
+    @property
+    def source_fingerprint(self) -> str:
+        """Stable-for-this-source-instance fingerprint used by regional caches.
+
+        The fingerprint combines the four official map names, byte sizes and
+        modification timestamps. It is a fast cache identity, not a
+        cryptographic checksum of the multi-gigabyte source maps.
+        """
+        return self._fingerprint
+
     def metadata(self):
         return AtmosphereMetadata(source_id="itu-r-p835-7-annex3-era5", description="ECMWF ERA5 1991-2020 mean climatological vertical profiles", period=self.period, reference=RECOMMENDATION, latitude_resolution_deg=0.25, longitude_resolution_deg=0.25, vertical_levels=N_LEVEL, temporal_kind="climatology")
 

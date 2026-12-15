@@ -2,8 +2,9 @@
 from .base import AtmosphereSource
 from .fields import AtmosphereMetadata, AtmosphericField, AtmosphericState
 from .interpolation import sample_field
+from .diagnostics import diagnose_field_coverage
 from .sources import ERA5Annex3Source
-__all__ = ["AtmosphereSource", "AtmosphereMetadata", "AtmosphericField", "AtmosphericState", "sample_field", "ERA5Annex3Source"]
+__all__ = ["AtmosphereSource", "AtmosphereMetadata", "AtmosphericField", "AtmosphericState", "sample_field", "diagnose_field_coverage", "ERA5Annex3Source"]
 from ..p676_path import (SlantPathResult, GridInterpolatedSlantPathResult, p676_layer_grid, radio_refractive_index,
                          slant_path_attenuation, slant_path_from_source,
                          slant_path_grid_interpolated, integrate_path_samples,

@@ -242,6 +242,10 @@ def test_explicit_lower_boundary_extension_is_opt_in_and_column_local():
     extended, report = extend_field_lower_boundary(field, 0.025, max_extension_m=20)
     state = sample_field(extended, 0.5, 10.5, 0.025)
     assert bool(state.valid)
+    assert bool(state.lower_boundary_extension_used)
+    native_state = sample_field(extended, 0.5, 10.5, 0.04)
+    assert bool(native_state.valid)
+    assert not bool(native_state.lower_boundary_extension_used)
     assert report["extended_column_count"] == 4
     assert report["rejected_column_count"] == 0
     assert report["is_itu_r_p835_extrapolation"] is False

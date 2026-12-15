@@ -103,6 +103,32 @@ outside a prepared tile is likewise invalid. The NumPy source convenience
 method prepares a minimal enclosing tile plus a grid-cell margin; callers
 sampling many points should prepare a regional tile once and reuse it.
 
+### 4.1 Explicit near-surface lower-boundary bridge (non-normative)
+
+`extend_field_lower_boundary(field, minimum_altitude_km_amsl,
+max_extension_m=...)` provides an opt-in way to bridge a short gap below the
+lowest jointly valid ERA5 level. It operates independently on every
+latitude/longitude column before the normal vertical-then-horizontal sampler
+runs. Only columns whose gap is within the caller's maximum are extended;
+other columns remain uncovered and therefore fail the usual validity check.
+
+The added lower-boundary state holds temperature and water-vapour density
+constant at that column's lowest jointly valid level. Total pressure is
+continued hydrostatically using the moist virtual temperature. This is an
+explicit engineering approximation for a short bridge, **not** an ITU-R
+P.835-prescribed extrapolation, not a reconstruction of ERA5 surface fields,
+and not a replacement for measured station pressure/temperature/humidity or
+ERA5 surface data. The caller must supply the actual target altitude and a
+maximum permitted extension distance. The default sampler remains strict and
+performs no extrapolation.
+
+The function returns both the augmented field and a JSON-serialisable report
+listing extended, already-covered and rejected columns, their gap distances,
+and the method used. Preserve this report with study results. Do not enable
+the bridge merely to make a run complete: compare strict and bridged
+attenuation and retain the maximum extension distance as part of the study
+configuration.
+
 Longitude bounds that cross the antimeridian must currently be split into two
 regional requests. The native global map itself includes both -180 and +180
 degree columns.

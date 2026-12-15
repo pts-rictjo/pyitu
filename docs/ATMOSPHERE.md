@@ -426,3 +426,30 @@ JAX x64 has been enabled first. This is why configuration must precede the
 first call/JIT trace of the numerical backend. Float32 remains supported and
 is useful for throughput; float64 is recommended when small differences in
 path geometry, refractivity, or long accumulations matter.
+
+## 12. Exporting a portable regional tile
+
+The utility `tools/extract_p835_annex3_region.py` extracts a rectangular region
+from the four official global maps into the same portable tile format used by
+`pyitu.atmosphere.cache.save_tile`. It memory-maps the original maps and only
+materialises the requested regional subset. It does **not** create cropped
+`P.bin`/`T.bin`/`WV.bin`/`Z.bin` files: those would not be valid inputs to
+`ERA5Annex3Source`, whose binary reader correctly requires the official global
+map dimensions.
+
+Example Stockholm working area (including a one-degree margin):
+
+```bash
+python tools/extract_p835_annex3_region.py \\
+  --source-dir /data/itu/P835Part13 \\
+  --output-dir /data/stockholm-annex3-tile \\
+  --latitude 50 70 --longitude 0 35 --margin 1.0 --period annual
+```
+
+The resulting directory contains `latitudes_deg.npy`, `longitudes_deg.npy`,
+`altitude_km_amsl.npy`, `pressure_total_hpa.npy`,
+`temperature_k.npy`, `water_vapour_density_g_m3.npy`, `metadata.json`, and
+`extraction.json`. Load it using `pyitu.atmosphere.cache.load_tile`. The
+original float32 data and all 138 vertical levels are retained. The extraction
+manifest records the source fingerprint and actual grid bounds. Keep the
+original official Part archive for long-term provenance.

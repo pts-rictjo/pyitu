@@ -50,7 +50,7 @@ integration. The slant comparison is a P.835 Annex 1 sea-level benchmark; it
 does not validate a spatially varying ERA5 ray. It is optional so the core
 package does not depend on ITU-Rpy.
 
-## Atmospheric fields, ERA5 climatology and P.676 path integration (0.12.0)
+## Atmospheric fields, ERA5 climatology and P.676 path integration (0.12.0–0.12.2)
 
 The package provides a source-independent atmospheric field interface and a reader for the ERA5-derived climatology distributed with ITU-R P.835-7 Annex 3. The maps are 1991–2020 annual/monthly means, not instantaneous
 weather fields. The reader memory-maps the official binary maps, extracts
@@ -68,6 +68,11 @@ source = ERA5Annex3Source(
 field = source.load_cached_region((55.0, 70.0), (5.0, 30.0), margin_deg=1.0)
 state = source.sample(59.3, 18.1, 1.0)  # altitude km AMSL
 ```
+
+A portable regional tile can be extracted from the official global maps with
+`tools/extract_p835_annex3_region.py`; see `docs/ATMOSPHERE.md` for the
+command-line example and tile format. The extractor preserves all 138 levels
+and the original float32 source values.
 
 Prepared fields can be transferred once to the optional JAX backend with
 `pyitu.atmosphere.jax.prepare_jax_field` and sampled with `sample_jax` inside
@@ -303,3 +308,13 @@ For JAX, call `pyitu.configure_jax_precision(policy)` before creating device
 arrays or compiling kernels. `prepare_jax_field(field, policy)` transfers an
 atmospheric tile using the resolved dtype. JAX x64 is process-wide; do not
 switch it per concurrently running study. See `ATMOSPHERE.md` for details.
+
+### Atmospheric interpolation with missing vertical levels
+
+The P.835/ERA5 atmospheric sampler filters non-finite altitude/value pairs
+independently for each atmospheric variable before vertical interpolation.
+This permits a ray sample to use valid bracketing levels even when unrelated
+model levels are missing (for example below local terrain). Interpolation still
+requires at least two strictly ordered finite pairs and never extrapolates
+beyond the available vertical domain. The NumPy and JAX samplers follow the
+same rule.

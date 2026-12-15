@@ -25,3 +25,18 @@ tile, its contributing (non-zero-weight) corners, the finite altitude range
 for each variable at each corner, and a reason when coverage is insufficient.
 The diagnostic does not interpolate, extrapolate, modify the field, or change
 the validity result from `sample_field()`.
+
+
+## Lower-boundary sample provenance
+
+Fields returned by `extend_field_lower_boundary()` carry an internal mask for
+synthetic levels. `sample_field()` preserves its strict validity rules, while
+`AtmosphericState.lower_boundary_extension_used` reports, for each sample,
+whether a positive-weight horizontal corner used one of those synthetic
+levels in vertical interpolation. Native samples remain `False`; invalid
+samples are not counted as extension-dependent by the `satellitic` provider.
+
+This provenance identifies actual sampled states, unlike the extension
+inventory, which lists all columns modified in a tile (including columns that
+may never intersect a ray interpolation stencil). The mask is carried by the
+in-memory field and is not an ITU-R P.835 classification.

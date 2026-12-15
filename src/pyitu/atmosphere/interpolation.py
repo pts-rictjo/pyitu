@@ -11,11 +11,25 @@ def _bracket(axis, values):
     return i0, i1, w
 
 def _vertical(z, values, target):
-    # ERA5 levels may be ordered top-to-surface; sort each column by altitude.
-    order = np.argsort(z)
-    zz = z[order]
-    vv = values[order]
-    if np.any(~np.isfinite(zz)) or np.any(np.diff(zz) <= 0):
+    """Interpolate one vertical column without treating missing levels as fatal.
+
+    P.835 Annex 3 ERA5 columns can contain missing values at individual model
+    levels (for example levels below local terrain).  A missing level must not
+    invalidate the entire column when the requested altitude is bracketed by
+    two valid levels.  Filter altitude/value pairs together, then retain the
+    no-extrapolation and strictly-increasing-coordinate requirements.
+    """
+    z = np.asarray(z, dtype=np.float64)
+    values = np.asarray(values, dtype=np.float64)
+    finite = np.isfinite(z) & np.isfinite(values)
+    if np.count_nonzero(finite) < 2:
+        return np.nan
+    zz = z[finite]
+    vv = values[finite]
+    order = np.argsort(zz)
+    zz = zz[order]
+    vv = vv[order]
+    if np.any(np.diff(zz) <= 0):
         return np.nan
     return np.interp(target, zz, vv, left=np.nan, right=np.nan)
 

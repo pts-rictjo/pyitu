@@ -183,3 +183,44 @@ def test_jax_sampler_matches_numpy_when_field_value_missing_at_finite_altitude()
     assert bool(np.asarray(got[-1])) == bool(expected.valid)
     np.testing.assert_allclose(np.asarray(got[0]), expected.pressure_total_hpa, rtol=1e-6)
     np.testing.assert_allclose(np.asarray(got[1]), expected.temperature_k, rtol=1e-6)
+
+
+def test_coverage_diagnostic_reports_per_corner_lower_altitude_and_variable():
+    from pyitu.atmosphere.diagnostics import diagnose_field_coverage
+    f = make_field()
+    # Distinct lower boundaries and a variable-specific missing value.
+    z = f.altitude_km_amsl.copy()
+    p = f.pressure_total_hpa.copy()
+    t = f.temperature_k.copy()
+    rho = f.water_vapour_density_g_m3.copy()
+    z[0, 0, 2] = 0.04
+    z[0, 1, 2] = 0.03
+    z[1, 0, 2] = 0.02
+    z[1, 1, 2] = 0.01
+    field = AtmosphericField(f.latitudes_deg, f.longitudes_deg, z, p, t, rho, f.metadata)
+    report = diagnose_field_coverage(field, 0.5, 10.5, 0.025)
+    sample = report["samples"][0]
+    assert not sample["valid"]
+    assert len(sample["corners"]) == 4
+    assert "pressure_total_hpa_below_range" in sample["reasons"]
+    # At least one corner is above the requested altitude boundary.
+    assert any(not c["variables"]["pressure_total_hpa"]["covers_requested_altitude"]
+               for c in sample["corners"])
+    # Diagnostic is observational: the strict sampler remains invalid.
+    assert not bool(sample_field(field, 0.5, 10.5, 0.025).valid)
+
+
+def test_coverage_diagnostic_ignores_zero_weight_corners():
+    from pyitu.atmosphere.diagnostics import diagnose_field_coverage
+    f = make_field()
+    z = f.altitude_km_amsl.copy()
+    p = f.pressure_total_hpa.copy()
+    t = f.temperature_k.copy()
+    rho = f.water_vapour_density_g_m3.copy()
+    # Query exactly on the first latitude/longitude grid point: only one
+    # corner has non-zero interpolation weight and should be diagnosed.
+    z[1, 1, :] = np.nan
+    field = AtmosphericField(f.latitudes_deg, f.longitudes_deg, z, p, t, rho, f.metadata)
+    report = diagnose_field_coverage(field, 0.0, 10.0, 5.0)
+    assert report["samples"][0]["valid"]
+    assert len(report["samples"][0]["corners"]) == 1

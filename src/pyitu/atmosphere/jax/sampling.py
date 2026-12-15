@@ -37,11 +37,29 @@ def _bracket(axis, x):
     return i0,i1,w
 
 def _vertical(z,v,target):
-    order=jnp.argsort(z)
-    zz=z[order]; vv=v[order]
-    monotonic=jnp.all(jnp.diff(zz)>0)
-    value=jnp.interp(target,zz,vv,left=jnp.nan,right=jnp.nan)
-    return jnp.where(monotonic,value,jnp.nan)
+    # Keep finite altitude/value pairs. ERA5 columns can have missing levels
+    # below terrain; those must not poison interpolation at valid altitudes.
+    finite=jnp.isfinite(z)&jnp.isfinite(v)
+    keys=jnp.where(finite,z,jnp.inf)
+    order=jnp.argsort(keys)
+    # Invalid pairs must remain sorted after the valid coordinates. Sorting
+    # only by `keys` but retaining their original finite z values can leave
+    # `zz` non-monotonic and make searchsorted undefined.
+    zz=keys[order]
+    vv=jnp.where(finite,v,jnp.nan)[order]
+    count=jnp.sum(finite.astype(jnp.int32))
+    safe_last=jnp.maximum(count-1,0)
+    zmin=zz[0]; zmax=zz[safe_last]
+    i1=jnp.searchsorted(zz,target,side="right")
+    i1=jnp.clip(i1,1,jnp.maximum(count-1,1))
+    i0=i1-1
+    dz=zz[i1]-zz[i0]
+    weight=(target-zz[i0])/dz
+    value=vv[i0]+weight*(vv[i1]-vv[i0])
+    diffs=jnp.diff(zz)
+    unique=jnp.all(jnp.where(jnp.arange(diffs.shape[0]) < count-1,diffs>0,True))
+    valid=(count>=2)&unique&(target>=zmin)&(target<=zmax)&jnp.isfinite(value)
+    return jnp.where(valid,value,jnp.nan)
 
 def _one(field, lat, lon, alt):
     la0,la1,wy=_bracket(field.latitudes_deg,lat)

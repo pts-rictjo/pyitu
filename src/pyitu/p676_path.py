@@ -128,6 +128,33 @@ def slant_path_attenuation(frequency_ghz, elevation_deg,
     return SlantPathResult(attenuation, f, el, bottom, delta, mid, path, gamma, n)
 
 
+def _joint_valid_profile(z, pressure, temperature, water_vapour_density, *, context="atmospheric profile"):
+    """Return sorted jointly valid profile arrays and reject internal holes.
+
+    Invalid levels below the lowest usable level or above the highest usable
+    level are permitted (for example below terrain). Missing states between
+    usable levels are rejected rather than silently bridged by interpolation.
+    """
+    arrays = [np.asarray(x, dtype=np.float64) for x in
+              (z, pressure, temperature, water_vapour_density)]
+    if any(a.ndim != 1 or a.shape != arrays[0].shape for a in arrays):
+        raise ValueError(f"{context} arrays must be one-dimensional and have equal lengths")
+    zz, pp, tt, rr = arrays
+    finite_z = np.isfinite(zz)
+    valid = (finite_z & np.isfinite(pp) & np.isfinite(tt) & np.isfinite(rr) &
+             (pp > 0) & (tt > 0) & (rr >= 0))
+    if np.count_nonzero(valid) < 2:
+        raise ValueError(f"{context} has fewer than two jointly valid levels")
+    order = np.argsort(zz[valid])
+    z_valid, p_valid, t_valid, rho_valid = (a[valid][order] for a in arrays)
+    if np.any(np.diff(z_valid) <= 0):
+        raise ValueError(f"{context} has duplicate or non-increasing jointly valid altitudes")
+    internal_missing = (finite_z & ~valid & (zz > z_valid[0]) & (zz < z_valid[-1]))
+    if np.any(internal_missing):
+        raise ValueError(f"{context} contains missing atmospheric states inside its vertical coverage")
+    return z_valid, p_valid, t_valid, rho_valid
+
+
 def slant_path_from_source(source, latitude_deg, longitude_deg, frequency_ghz,
                            elevation_deg, *, station_altitude_km=0.0,
                            top_altitude_km=None):
@@ -143,8 +170,21 @@ def slant_path_from_source(source, latitude_deg, longitude_deg, frequency_ghz,
     la=np.asarray(field.latitudes_deg); lo=np.asarray(field.longitudes_deg)
     iy1=int(np.clip(np.searchsorted(la,latitude_deg,side="right"),1,len(la)-1)); iy0=iy1-1
     ix1=int(np.clip(np.searchsorted(lo,longitude_deg,side="right"),1,len(lo)-1)); ix0=ix1-1
-    common_top=min(float(np.nanmax(field.altitude_km_amsl[iy,ix]))
-                   for iy,ix in ((iy0,ix0),(iy0,ix1),(iy1,ix0),(iy1,ix1)))
+    wy=(float(latitude_deg)-la[iy0])/(la[iy1]-la[iy0])
+    wx=(float(longitude_deg)-lo[ix0])/(lo[ix1]-lo[ix0])
+    corners=((iy0,ix0,(1-wy)*(1-wx)),(iy0,ix1,(1-wy)*wx),
+             (iy1,ix0,wy*(1-wx)),(iy1,ix1,wy*wx))
+    tops=[]
+    for iy,ix,weight in corners:
+        if weight <= 0.0:
+            continue
+        profile=_joint_valid_profile(field.altitude_km_amsl[iy,ix],
+            field.pressure_total_hpa[iy,ix],field.temperature_k[iy,ix],
+            field.water_vapour_density_g_m3[iy,ix],context=f"Annex 3 corner ({iy},{ix})")
+        tops.append(float(profile[0][-1]))
+    if not tops:
+        raise ValueError("no positively weighted atmospheric columns cover the requested location")
+    common_top=min(tops)
     requested_top=100.45668140236732 if top_altitude_km is None else float(top_altitude_km)
     actual_top=min(requested_top,common_top)
     bottom, delta, mid = p676_layer_grid(station_altitude_km=station_altitude_km,
@@ -354,18 +394,18 @@ def slant_path_grid_interpolated(field, latitude_deg, longitude_deg,
              (iy1,ix0,wy*(1-wx)),(iy1,ix1,wy*wx))
     profiles=[]; weights=[]; clat=[]; clon=[]; grounds=[]
     for iy,ix,w in corners:
-        z=np.asarray(field.altitude_km_amsl[iy,ix],float)
-        p=np.asarray(field.pressure_total_hpa[iy,ix],float)
-        t=np.asarray(field.temperature_k[iy,ix],float)
-        rho=np.asarray(field.water_vapour_density_g_m3[iy,ix],float)
-        ground=float(np.nanmin(z))
-        if not np.all(np.isfinite(z)) or not np.all(np.isfinite(p+t+rho)):
-            raise ValueError("ERA5 corner profile contains missing or non-finite values")
-        profiles.append((z,p,t,rho)); weights.append(w)
+        if w <= 0.0:
+            continue
+        profile=_joint_valid_profile(field.altitude_km_amsl[iy,ix],
+            field.pressure_total_hpa[iy,ix],field.temperature_k[iy,ix],
+            field.water_vapour_density_g_m3[iy,ix],context=f"ERA5 corner ({iy},{ix})")
+        z,p,t,rho=profile
+        ground=float(z[0])
+        profiles.append(profile); weights.append(w)
         clat.append(la[iy]); clon.append(lo[ix]); grounds.append(ground)
-    # Use one common upper altitude for all four columns so the interpolated
-    # corner attenuations represent the same nominal atmospheric path extent.
-    common_top=min(float(top_altitude_km),min(float(np.max(item[0])) for item in profiles))
+    # Use the highest jointly valid altitude common to all positively weighted
+    # columns, not merely the highest finite altitude coordinate.
+    common_top=min(float(top_altitude_km),min(float(item[0][-1]) for item in profiles))
     if np.any(np.asarray(grounds) >= common_top):
         raise ValueError("corner terrain altitude reaches or exceeds common atmospheric top")
     results=[]

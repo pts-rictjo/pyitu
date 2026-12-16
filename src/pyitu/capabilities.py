@@ -27,8 +27,8 @@ class ModelCapability:
 
 
 # Current editions verified against the ITU-R recommendation catalogue.
-# P.452's 0.1-50 GHz and P.619's 0.1-100 GHz are recommendation scopes;
-# neither model is claimed as implemented by this metadata-only release.
+# P.452 and P.619 recommendation scopes are not equivalent to implementation
+# coverage; P.619 remains partial until the full mechanism set is implemented.
 _CAPABILITIES = {
     "itu-r-p.452-18": ModelCapability(
         "itu-r-p.452-18", "ITU-R P.452", "18", 0.1, 50.0,
@@ -38,9 +38,12 @@ _CAPABILITIES = {
          "Do not extrapolate to 71-86 GHz.")),
     "itu-r-p.619-6": ModelCapability(
         "itu-r-p.619-6", "ITU-R P.619", "6", 0.1, 100.0,
-        "not_implemented", "space_to_earth_or_earth_to_space", 0.001, 50.0,
+        "partial", "space_to_earth_or_earth_to_space", 0.001, 50.0,
         None,
         ("Overall recommendation scope is 0.1-100 GHz.",
+         "Attachment C gaseous attenuation is implemented for non-negative and negative Earth-space elevations and descending space-Earth paths.",
+         "Attachment D short-term tropospheric scintillation statistics are implemented as a separate single-path mechanism.",
+         "P.834-9 beam-spreading loss and a caller-driven P.619-6 equation (14) single-entry composer are implemented; the composer does not generate all mechanism inputs.",
          "Individual mechanisms can have narrower validity ranges.",
          "P.618-derived rain-fade components must enforce their own frequency limits.")),
 }

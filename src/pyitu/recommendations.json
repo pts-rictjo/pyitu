@@ -275,6 +275,48 @@
       "limitations": [
         "One frequency slice; rectangular grid; no phase, polarisation-basis rotation or irregular mesh interpolation."
       ]
+    },
+    {
+      "id": "itu-r-p.619-6-selected-mechanisms",
+      "recommendation": "ITU-R P.619-6",
+      "revision": "6",
+      "approval": "2025-09",
+      "scope": "P.619-6 Attachment C equations 29-47, Attachment D equations 48-50, §2.2 depolarization conversions (equations 2-6), P.834-9 beam-spreading equations 15-16, and caller-driven Annex 1 equation 14 single-entry composition; overall P.619 scope 0.1-100 GHz, Attachment E ray clearance equations 51-59, §2.6 local terrain diffraction and ducting adjustment equations 11-13",
+      "status": "partial",
+      "module": "pyitu.p619",
+      "functions": [
+        "p619_gaseous_attenuation",
+        "p619_clear_air_basic_transmission_loss",
+        "p619_tropospheric_scintillation",
+        "p619_beam_spreading_loss",
+        "p619_single_entry_clear_air_basic_transmission_loss",
+        "p619_cross_polar_discrimination_attenuation",
+        "p619_hydrometeor_depolarization_loss",
+        "p619_faraday_rotation_depolarization",
+        "p619_beam_clearance_profile",
+        "p619_terrain_diffraction_loss",
+        "p619_ducting_enhanced_diffraction_loss"
+      ],
+      "source_url": "https://www.itu.int/rec/R-REC-P.619-6-202509-I/en",
+      "validation": [
+        "tests/test_p619.py: reciprocal ray geometry, virtual-terminal path, scintillation quantiles, beam-spreading equation reference values, P.619 Figure 3/4 scenario regression, and equation (14) composition checks",
+        "tests/test_p619.py: XPD attenuation, hydrometeor equation (6), Faraday rotation equations (3)-(4), and input-domain checks",
+        "tests/test_p619.py: dense direct quadrature of P.619 equation (29) compared with the spherical-layer summation (shared gas/refractivity kernels)",
+        "tests/test_p619.py: Attachment E low-angle 1-km ray integration and high-angle equation (59), including the P.619 Figure 10 ray-height example",
+        "tests/test_p619.py: P.619 equations (11)-(13), P.526-16 §4.1 equation (31), clearance, ducting adjustment and input validation"
+      ],
+      "limitations": [
+        "Figure 3/4 tests reproduce the published scenario inputs but are not digitized official curve comparisons or independent reference vectors.",
+        "The equation (14) composer requires caller-supplied gas, depolarization, scintillation and ducting-diffraction terms; it does not calculate all those mechanisms.",
+        "Negative-elevation virtual-terminal geometry assumes a smooth spherical Earth and does not model terrain obstruction.",
+        "Hydrometeor XPD prediction is not implemented; equation (6) requires caller-supplied XPD from an applicable P.618 rain/ice procedure.",
+        "Faraday rotation requires caller-supplied total electron content and path-average geomagnetic field magnitude; field orientation and complete polarization-vector geometry are not modelled.",
+        "XPD conversion functions convert a supplied discrimination ratio to attenuation; they do not predict XPD from propagation conditions.",
+        "Terrain diffraction implements the P.619 single-dominant wide-terrain knife-edge approximation with P.526-16 §4.1 equation (31); P.526-16 §4.6 complete slant-path terrain model, multi-edge/rolling terrain, rounded obstacles and finite-width screens are not implemented.",
+        "P.619 Attachment E ray tracing requires caller-supplied terrain distance samples and azimuthal profile; the low-angle ray is stepped at 1 km and is valid only to 10 km ray altitude.",
+        "P.619 §2.6 ducting equation (13) requires caller-supplied horizon elevation and distance; the cited P.452-18 horizon geometry equations (137) and (141) are not implemented.",
+        "Clutter, building entry, precipitation scatter, differential rain attenuation and multiple-entry procedures remain unimplemented."
+      ]
     }
   ]
 }

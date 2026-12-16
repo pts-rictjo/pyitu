@@ -22,13 +22,14 @@ def _vertical_joint(z, pressure, temperature, water_vapour_density, target):
     if any(a.ndim != 1 or a.shape != arrays[0].shape for a in arrays):
         return (np.nan, np.nan, np.nan)
     zz, pp, tt, rr = arrays
-    finite = (np.isfinite(zz) & np.isfinite(pp) & np.isfinite(tt) &
+    finite_z = np.isfinite(zz)
+    finite = (finite_z & np.isfinite(pp) & np.isfinite(tt) &
               np.isfinite(rr) & (pp > 0) & (tt > 0) & (rr >= 0))
     if np.count_nonzero(finite) < 2:
         return (np.nan, np.nan, np.nan)
-    zz, pp, tt, rr = (a[finite] for a in arrays)
-    order = np.argsort(zz)
-    zz, pp, tt, rr = zz[order], pp[order], tt[order], rr[order]
+    valid_z = zz[finite]
+    order = np.argsort(valid_z)
+    zz, pp, tt, rr = (a[finite][order] for a in arrays)
     if np.any(np.diff(zz) <= 0) or target < zz[0] or target > zz[-1]:
         return (np.nan, np.nan, np.nan)
     return (float(np.interp(target, zz, pp)),

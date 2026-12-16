@@ -17,6 +17,9 @@ def save_tile(field: AtmosphericField, cache_dir, key: str) -> Path:
     try:
         for name in ("latitudes_deg", "longitudes_deg", "altitude_km_amsl", "pressure_total_hpa", "temperature_k", "water_vapour_density_g_m3"):
             np.save(temp / f"{name}.npy", getattr(field,name), allow_pickle=False)
+        if field.lower_boundary_extension_mask is not None:
+            np.save(temp / "lower_boundary_extension_mask.npy",
+                    np.asarray(field.lower_boundary_extension_mask, dtype=bool), allow_pickle=False)
         meta = field.metadata.__dict__
         (temp/"metadata.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
         try: os.replace(temp, target)
@@ -28,5 +31,14 @@ def save_tile(field: AtmosphericField, cache_dir, key: str) -> Path:
 def load_tile(path) -> AtmosphericField:
     p=Path(path); meta=json.loads((p/"metadata.json").read_text(encoding="utf-8"))
     meta["units"] = tuple(tuple(x) for x in meta.get("units", ()))
+    provenance = dict(meta.get("provenance") or {})
+    manifest_path = p / "extraction.json"
+    if manifest_path.is_file():
+        provenance["regional_tile_manifest"] = json.loads(manifest_path.read_text(encoding="utf-8"))
+    meta["provenance"] = provenance
     arrays={name:np.load(p/f"{name}.npy", mmap_mode="r", allow_pickle=False) for name in ("latitudes_deg","longitudes_deg","altitude_km_amsl","pressure_total_hpa","temperature_k","water_vapour_density_g_m3")}
-    return AtmosphericField(**arrays, metadata=AtmosphereMetadata(**meta))
+    mask_path = p / "lower_boundary_extension_mask.npy"
+    extension_mask = (np.load(mask_path, mmap_mode="r", allow_pickle=False)
+                      if mask_path.is_file() else None)
+    return AtmosphericField(**arrays, metadata=AtmosphereMetadata(**meta),
+                             lower_boundary_extension_mask=extension_mask)

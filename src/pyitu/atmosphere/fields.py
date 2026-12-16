@@ -1,6 +1,6 @@
 """Common atmospheric field types used by source adapters and propagation models."""
 from __future__ import annotations
-from dataclasses import dataclass
+from dataclasses import dataclass, field as dataclass_field
 from typing import Any
 import numpy as np
 
@@ -15,6 +15,7 @@ class AtmosphereMetadata:
     vertical_levels: int | None = None
     temporal_kind: str = "static"
     units: tuple[tuple[str, str], ...] = (("pressure_total", "hPa"), ("temperature", "K"), ("water_vapour_density", "g/m3"), ("altitude", "km AMSL"))
+    provenance: dict[str, Any] = dataclass_field(default_factory=dict)
 
 @dataclass(frozen=True)
 class AtmosphericState:

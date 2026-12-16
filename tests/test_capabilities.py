@@ -26,3 +26,13 @@ def test_p619_scope_and_fail_closed_implementation_status():
         validate_model_request("itu-r-p.619-6", frequency_ghz=101.0)
     with pytest.raises(NotImplementedError, match="not yet implemented"):
         require_implemented("itu-r-p.619-6")
+
+
+def test_p619_attachment_c_is_partial_and_full_model_remains_fail_closed():
+    cap = get_capability("itu-r-p.619-6")
+    assert cap.implementation_status == "partial"
+    request = validate_model_request(cap.model_id, frequency_ghz=83.5,
+                                     mechanism="gaseous")
+    assert request["mechanism_specific_validation_required"] is True
+    with pytest.raises(NotImplementedError, match="not yet implemented"):
+        require_implemented(cap.model_id)

@@ -80,9 +80,11 @@ sea level, the reference sampler performs the following operations:
 
 1. Find the four surrounding horizontal grid points on the regular 0.25-degree
    latitude/longitude grid.
-2. At **each** of those four grid points independently, sort its 138 `Z`
-   values into increasing geometric altitude and linearly interpolate `P`,
-   `T` and `WV` to the requested altitude. The four columns generally have
+2. At **each** of those four grid points independently, construct one joint
+   validity mask requiring finite `Z`, `P`, `T` and `WV`, positive pressure
+   and temperature, and non-negative water-vapour density. Sort the jointly
+   valid levels by geometric altitude and linearly interpolate `P`, `T` and
+   `WV` using that same set of levels. The four columns generally have
    different altitude coordinates, so a common level index is not a common
    physical altitude.
 3. Bilinearly combine the four vertically interpolated values using the
@@ -98,7 +100,9 @@ as an explicit method choice if other interpolation schemes are introduced.
 
 No vertical extrapolation is performed. A request below the lowest represented
 altitude or above the highest represented altitude in any contributing
-column is invalid and returns NaNs with a false validity flag. A request
+column's jointly valid profile is invalid and returns NaNs with a false
+validity flag. Missing levels are filtered jointly; the sampler does not
+combine independently interpolated variables from different source levels. A request
 outside a prepared tile is likewise invalid. The NumPy source convenience
 method prepares a minimal enclosing tile plus a grid-cell margin; callers
 sampling many points should prepare a regional tile once and reuse it.

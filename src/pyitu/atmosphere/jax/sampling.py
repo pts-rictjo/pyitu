@@ -36,17 +36,13 @@ def _bracket(axis, x):
     w=(x-axis[i0])/(axis[i1]-axis[i0])
     return i0,i1,w
 
-def _vertical(z,v,target):
-    # Keep finite altitude/value pairs. ERA5 columns can have missing levels
-    # below terrain; those must not poison interpolation at valid altitudes.
-    finite=jnp.isfinite(z)&jnp.isfinite(v)
+def _vertical_joint(z, p, t, rho, target):
+    finite=(jnp.isfinite(z)&jnp.isfinite(p)&jnp.isfinite(t)&jnp.isfinite(rho)&
+            (p>0)&(t>0)&(rho>=0))
     keys=jnp.where(finite,z,jnp.inf)
     order=jnp.argsort(keys)
-    # Invalid pairs must remain sorted after the valid coordinates. Sorting
-    # only by `keys` but retaining their original finite z values can leave
-    # `zz` non-monotonic and make searchsorted undefined.
     zz=keys[order]
-    vv=jnp.where(finite,v,jnp.nan)[order]
+    arrays=[jnp.where(finite,a,jnp.nan)[order] for a in (p,t,rho)]
     count=jnp.sum(finite.astype(jnp.int32))
     safe_last=jnp.maximum(count-1,0)
     zmin=zz[0]; zmax=zz[safe_last]
@@ -55,23 +51,26 @@ def _vertical(z,v,target):
     i0=i1-1
     dz=zz[i1]-zz[i0]
     weight=(target-zz[i0])/dz
-    value=vv[i0]+weight*(vv[i1]-vv[i0])
+    values=[a[i0]+weight*(a[i1]-a[i0]) for a in arrays]
     diffs=jnp.diff(zz)
-    unique=jnp.all(jnp.where(jnp.arange(diffs.shape[0]) < count-1,diffs>0,True))
-    valid=(count>=2)&unique&(target>=zmin)&(target<=zmax)&jnp.isfinite(value)
-    return jnp.where(valid,value,jnp.nan)
+    unique=jnp.all(jnp.where(jnp.arange(diffs.shape[0])<count-1,diffs>0,True))
+    valid=(count>=2)&unique&(target>=zmin)&(target<=zmax)
+    return tuple(jnp.where(valid,v,jnp.nan) for v in values)
 
 def _one(field, lat, lon, alt):
     la0,la1,wy=_bracket(field.latitudes_deg,lat)
     lo0,lo1,wx=_bracket(field.longitudes_deg,lon)
     corners=((la0,lo0,(1-wy)*(1-wx)),(la0,lo1,(1-wy)*wx),(la1,lo0,wy*(1-wx)),(la1,lo1,wy*wx))
-    out=[]
-    for arr in (field.pressure_total_hpa,field.temperature_k,field.water_vapour_density_g_m3):
-        vals=[]
-        for iy,ix,w in corners:
-            v=_vertical(field.altitude_km_amsl[iy,ix],arr[iy,ix],alt)
-            vals.append(jnp.where(w == 0.0, 0.0, w*v))
-        out.append(sum(vals))
+    out=[jnp.asarray(0.0,dtype=field.pressure_total_hpa.dtype) for _ in range(3)]
+    failed=jnp.asarray(False)
+    for iy,ix,w in corners:
+        values=_vertical_joint(field.altitude_km_amsl[iy,ix],
+            field.pressure_total_hpa[iy,ix],field.temperature_k[iy,ix],
+            field.water_vapour_density_g_m3[iy,ix],alt)
+        corner_valid=jnp.all(jnp.isfinite(jnp.stack(values)))
+        failed=failed|((w>0.0)&(~corner_valid))
+        out=[acc+jnp.where(w>0.0,w*v,0.0) for acc,v in zip(out,values)]
+    out=[jnp.where(failed,jnp.nan,v) for v in out]
     p,t,rho=out
     e=rho*t/216.7
     valid=(lat>=field.latitudes_deg[0])&(lat<=field.latitudes_deg[-1])&(lon>=field.longitudes_deg[0])&(lon<=field.longitudes_deg[-1])&jnp.isfinite(p)&jnp.isfinite(t)&jnp.isfinite(rho)&(rho>=0)&(p>=e)

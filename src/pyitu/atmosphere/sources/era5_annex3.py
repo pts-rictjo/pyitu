@@ -64,7 +64,22 @@ class ERA5Annex3Source:
         return self._fingerprint
 
     def metadata(self):
-        return AtmosphereMetadata(source_id="itu-r-p835-7-annex3-era5", description="ECMWF ERA5 1991-2020 mean climatological vertical profiles", period=self.period, reference=RECOMMENDATION, latitude_resolution_deg=0.25, longitude_resolution_deg=0.25, vertical_levels=N_LEVEL, temporal_kind="climatology")
+        files = []
+        for name in ("P.bin", "T.bin", "WV.bin", "Z.bin"):
+            stat = (self.data_dir / name).stat()
+            files.append({"name": name, "size_bytes": int(stat.st_size),
+                          "mtime_ns": int(stat.st_mtime_ns)})
+        return AtmosphereMetadata(
+            source_id="itu-r-p835-7-annex3-era5",
+            description="ECMWF ERA5 1991-2020 mean climatological vertical profiles",
+            period=self.period, reference=RECOMMENDATION,
+            latitude_resolution_deg=0.25, longitude_resolution_deg=0.25,
+            vertical_levels=N_LEVEL, temporal_kind="climatology",
+            provenance={
+                "source_fingerprint": self._fingerprint,
+                "source_fingerprint_method": "sha256 over source map names, sizes and mtime_ns; identity token, not content checksum",
+                "source_files": files,
+            })
 
     @staticmethod
     def _indices(bounds, minimum, maximum, step, margin):

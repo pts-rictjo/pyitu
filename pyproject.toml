@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "pyitu"
-version = "0.12.10"
+version = "0.12.11"
 authors = [
   { name = "Richard Tjörnhammar", email = "richard.tjornhammar@gmail.com" },
 ]

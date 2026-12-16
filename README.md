@@ -329,3 +329,20 @@ assembled from different subsets of source model levels. Interpolation still
 requires at least two strictly ordered jointly valid levels and never
 extrapolates beyond their common vertical domain. The NumPy and JAX samplers
 follow the same rule.
+
+## Propagation result contract
+
+The shared deterministic/statistical/stochastic result envelope is documented
+in [`docs/PROPAGATION_RESULT_CONTRACT.md`](docs/PROPAGATION_RESULT_CONTRACT.md)
+and exposed as `pyitu.PropagationResult` and `pyitu.ExceedanceCurve`.
+
+### P.452 / P.619 applicability status
+
+`pyitu.capabilities` currently exposes strict applicability metadata for
+ITU-R P.452-18 and P.619-6. These records validate recommendation-level
+frequency/time/path bounds and deliberately report `implementation_status="not_implemented"`.
+They are guards for study configuration, not propagation algorithms. Calls to
+`require_implemented()` fail closed until the corresponding numerical model
+and reference validation suite are delivered. In particular, P.452-18 must
+not be extrapolated above 50 GHz (so it is not a valid E-band substitute for
+space-to-Earth propagation).

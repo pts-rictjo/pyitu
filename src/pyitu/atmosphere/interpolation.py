@@ -10,28 +10,30 @@ def _bracket(axis, values):
     w = (values-axis[i0])/(axis[i1]-axis[i0])
     return i0, i1, w
 
-def _vertical(z, values, target):
-    """Interpolate one vertical column without treating missing levels as fatal.
+def _vertical_joint(z, pressure, temperature, water_vapour_density, target):
+    """Interpolate a thermodynamically consistent state on common model levels.
 
-    P.835 Annex 3 ERA5 columns can contain missing values at individual model
-    levels (for example levels below local terrain).  A missing level must not
-    invalidate the entire column when the requested altitude is bracketed by
-    two valid levels.  Filter altitude/value pairs together, then retain the
-    no-extrapolation and strictly-increasing-coordinate requirements.
+    All four quantities must be finite at a level. Filtering each variable
+    independently can combine values from different ERA5 levels and create a
+    state that never existed in the source profile.
     """
-    z = np.asarray(z, dtype=np.float64)
-    values = np.asarray(values, dtype=np.float64)
-    finite = np.isfinite(z) & np.isfinite(values)
+    arrays = [np.asarray(x, dtype=np.float64) for x in
+              (z, pressure, temperature, water_vapour_density)]
+    if any(a.ndim != 1 or a.shape != arrays[0].shape for a in arrays):
+        return (np.nan, np.nan, np.nan)
+    zz, pp, tt, rr = arrays
+    finite = (np.isfinite(zz) & np.isfinite(pp) & np.isfinite(tt) &
+              np.isfinite(rr) & (pp > 0) & (tt > 0) & (rr >= 0))
     if np.count_nonzero(finite) < 2:
-        return np.nan
-    zz = z[finite]
-    vv = values[finite]
+        return (np.nan, np.nan, np.nan)
+    zz, pp, tt, rr = (a[finite] for a in arrays)
     order = np.argsort(zz)
-    zz = zz[order]
-    vv = vv[order]
-    if np.any(np.diff(zz) <= 0):
-        return np.nan
-    return np.interp(target, zz, vv, left=np.nan, right=np.nan)
+    zz, pp, tt, rr = zz[order], pp[order], tt[order], rr[order]
+    if np.any(np.diff(zz) <= 0) or target < zz[0] or target > zz[-1]:
+        return (np.nan, np.nan, np.nan)
+    return (float(np.interp(target, zz, pp)),
+            float(np.interp(target, zz, tt)),
+            float(np.interp(target, zz, rr)))
 
 def sample_field(field: AtmosphericField, latitude_deg, longitude_deg, altitude_km_amsl) -> AtmosphericState:
     lat, lon, alt = np.broadcast_arrays(np.asarray(latitude_deg, float), np.asarray(longitude_deg, float), np.asarray(altitude_km_amsl, float))
@@ -41,38 +43,46 @@ def sample_field(field: AtmosphericField, latitude_deg, longitude_deg, altitude_
     lon0, lon1, wx = _bracket(field.longitudes_deg, lonf)
     inside = ((latf >= field.latitudes_deg[0]) & (latf <= field.latitudes_deg[-1]) &
               (lonf >= field.longitudes_deg[0]) & (lonf <= field.longitudes_deg[-1]))
-    outputs = [np.full(latf.shape, np.nan, dtype=float) for _ in range(3)]
+    outputs = [np.zeros(latf.shape, dtype=float) for _ in range(3)]
     extension_used = np.zeros(latf.shape, dtype=bool)
     extension_mask = (None if field.lower_boundary_extension_mask is None else
                       np.asarray(field.lower_boundary_extension_mask, dtype=bool))
     for k in range(latf.size):
         if not inside[k]:
+            for out in outputs:
+                out[k] = np.nan
             continue
         corners = ((lat0[k],lon0[k],(1-wy[k])*(1-wx[k])),
                    (lat0[k],lon1[k],(1-wy[k])*wx[k]),
                    (lat1[k],lon0[k],wy[k]*(1-wx[k])),
                    (lat1[k],lon1[k],wy[k]*wx[k]))
-        for out_idx, array in enumerate((field.pressure_total_hpa, field.temperature_k, field.water_vapour_density_g_m3)):
-            acc = 0.0
-            for iy, ix, weight in corners:
-                if weight == 0:
-                    continue
-                z_column = field.altitude_km_amsl[iy,ix]
-                values_column = array[iy,ix]
-                v = _vertical(z_column, values_column, altf[k])
-                if extension_mask is not None:
-                    marked = extension_mask[iy, ix] & np.isfinite(z_column) & np.isfinite(values_column)
-                    native = (~extension_mask[iy, ix]) & np.isfinite(z_column) & np.isfinite(values_column)
-                    if np.any(marked) and np.any(native):
-                        z_marked = float(np.min(np.asarray(z_column)[marked]))
-                        z_native = float(np.min(np.asarray(z_column)[native]))
-                        if z_marked <= altf[k] < z_native:
-                            extension_used[k] = True
-                if not np.isfinite(v):
-                    acc = np.nan
-                    break
-                acc += weight*v
-            outputs[out_idx][k] = acc
+        failed = False
+        for iy, ix, weight in corners:
+            if weight == 0:
+                continue
+            z_column = field.altitude_km_amsl[iy, ix]
+            p_column = field.pressure_total_hpa[iy, ix]
+            t_column = field.temperature_k[iy, ix]
+            rho_column = field.water_vapour_density_g_m3[iy, ix]
+            state_values = _vertical_joint(z_column, p_column, t_column,
+                                           rho_column, altf[k])
+            if not np.all(np.isfinite(state_values)):
+                failed = True
+                break
+            for out_idx, value in enumerate(state_values):
+                outputs[out_idx][k] += weight * value
+            if extension_mask is not None:
+                marked = (extension_mask[iy, ix] & np.isfinite(z_column) &
+                          np.isfinite(p_column) & np.isfinite(t_column) & np.isfinite(rho_column))
+                native = (~extension_mask[iy, ix]) & np.isfinite(z_column) & np.isfinite(p_column) & np.isfinite(t_column) & np.isfinite(rho_column)
+                if np.any(marked) and np.any(native):
+                    z_marked = float(np.min(np.asarray(z_column)[marked]))
+                    z_native = float(np.min(np.asarray(z_column)[native]))
+                    if z_marked <= altf[k] < z_native:
+                        extension_used[k] = True
+        if failed:
+            for out_idx in range(3):
+                outputs[out_idx][k] = np.nan
     p,t,rho = [x.reshape(shape) for x in outputs]
     e = rho*t/216.7
     valid = np.isfinite(p) & np.isfinite(t) & np.isfinite(rho) & (p >= e) & (rho >= 0)

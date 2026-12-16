@@ -58,25 +58,40 @@ def diagnose_field_coverage(field, latitude_deg, longitude_deg, altitude_km_amsl
                       "longitude_deg": float(lon_axis[ix]),
                       "bilinear_weight": float(weight), "variables": {}}
             z = np.asarray(field.altitude_km_amsl[iy, ix], dtype=float)
-            for key, attr in _VARIABLES.items():
-                values = np.asarray(getattr(field, attr)[iy, ix], dtype=float)
-                finite = np.isfinite(z) & np.isfinite(values)
+            arrays = {key: np.asarray(getattr(field, attr)[iy, ix], dtype=float)
+                      for key, attr in _VARIABLES.items()}
+            joint = (np.isfinite(z) & np.isfinite(arrays["pressure_total_hpa"]) &
+                     np.isfinite(arrays["temperature_k"]) &
+                     np.isfinite(arrays["water_vapour_density_g_m3"]) &
+                     (arrays["pressure_total_hpa"] > 0) &
+                     (arrays["temperature_k"] > 0) &
+                     (arrays["water_vapour_density_g_m3"] >= 0))
+            joint_levels = z[joint]
+            joint_covered = bool(joint_levels.size >= 2 and
+                                 np.min(joint_levels) <= z_req <= np.max(joint_levels))
+            for key, values in arrays.items():
+                finite = joint
                 levels = z[finite]
                 if levels.size:
                     lo_km, hi_km = float(np.min(levels)), float(np.max(levels))
-                    covered = bool(levels.size >= 2 and lo_km <= z_req <= hi_km)
                     detail = {"finite_level_count": int(levels.size),
                               "min_altitude_km": lo_km, "max_altitude_km": hi_km,
-                              "covers_requested_altitude": covered}
+                              "covers_requested_altitude": joint_covered,
+                              "validity_basis": "joint_pressure_temperature_water_vapour_altitude"}
                 else:
                     detail = {"finite_level_count": 0, "min_altitude_km": None,
-                              "max_altitude_km": None,
-                              "covers_requested_altitude": False}
-                if not detail["covers_requested_altitude"]:
-                    item["reasons"].append(
-                        f"{key}_below_range" if levels.size and z_req < np.min(levels)
-                        else f"{key}_above_range" if levels.size and z_req > np.max(levels)
-                        else f"{key}_insufficient_finite_levels")
+                              "max_altitude_km": None, "covers_requested_altitude": False,
+                              "validity_basis": "joint_pressure_temperature_water_vapour_altitude"}
+                if not joint_covered:
+                    if joint_levels.size < 2:
+                        reason = "no_common_jointly_valid_vertical_bracket"
+                    elif z_req < np.min(levels):
+                        reason = f"{key}_below_range"
+                    elif z_req > np.max(levels):
+                        reason = f"{key}_above_range"
+                    else:
+                        reason = "no_common_jointly_valid_vertical_bracket"
+                    item["reasons"].append(reason)
                 corner["variables"][key] = detail
             item["corners"].append(corner)
         item["reasons"] = sorted(set(item["reasons"]))

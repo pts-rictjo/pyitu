@@ -80,6 +80,7 @@ def test_extractor_writes_loadable_tile_and_manifest(tmp_path, monkeypatch):
     assert manifest["vertical_levels"] == 3
     loaded = load_tile(output)
     np.testing.assert_array_equal(loaded.temperature_k, field.temperature_k)
+    assert loaded.metadata.provenance["regional_tile_manifest"]["source_fingerprint"] == "a" * 64
 
 
 def test_extractor_key_changes_with_region_and_margin():

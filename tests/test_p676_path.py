@@ -133,3 +133,40 @@ def test_source_driven_slant_path_uses_prepared_atmosphere_field():
     result=slant_path_from_source(Source(),0.25,10.75,60.0,30.0)
     assert np.isfinite(result.attenuation_db)
     assert result.attenuation_db > 0
+
+
+def test_joint_profile_top_ignores_invalid_high_altitude_levels_and_rejects_internal_holes():
+    from pyitu.p676_path import _joint_valid_profile
+    z = np.array([0.0, 1.0, 2.0, 3.0])
+    p = np.array([1000.0, 900.0, 800.0, np.nan])
+    t = np.array([280.0, 270.0, 260.0, 250.0])
+    rho = np.array([7.0, 6.0, 5.0, 4.0])
+    profile = _joint_valid_profile(z, p, t, rho)
+    assert profile[0][-1] == pytest.approx(2.0)
+
+    p[1] = np.nan
+    with pytest.raises(ValueError, match="missing atmospheric states inside"):
+        _joint_valid_profile(z, p, t, rho)
+
+
+def test_source_driven_slant_path_uses_highest_jointly_valid_corner_coverage():
+    from pyitu.atmosphere.fields import AtmosphereMetadata, AtmosphericField
+    from pyitu.p676_path import slant_path_from_source
+    z = np.linspace(0.0, 100.0, 1001)
+    P, e, T, _ = atmosphere_environment(Z=z)
+    rho = water_vapour_density(z, P, T)
+    shape = (2, 2, z.size)
+    p = np.broadcast_to(P, shape).copy()
+    # One positively weighted corner has no jointly valid state above 40 km.
+    p[1, 1, z > 40.0] = np.nan
+    field = AtmosphericField(np.array([0., 1.]), np.array([10., 11.]),
+        np.broadcast_to(z, shape).copy(), p,
+        np.broadcast_to(T, shape).copy(), np.broadcast_to(rho, shape).copy(),
+        AtmosphereMetadata("synthetic", "joint coverage", "annual", None))
+
+    class Source:
+        def load_region(self, *args, **kwargs):
+            return field
+
+    result = slant_path_from_source(Source(), 0.25, 10.25, 60.0, 30.0)
+    assert np.max(result.layer_midpoint_km_amsl) < 40.0

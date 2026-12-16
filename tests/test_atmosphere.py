@@ -56,6 +56,9 @@ def test_era5_annex3_binary_layout_and_regional_read(tmp_path, monkeypatch):
     for filename in ("P.bin","T.bin","WV.bin","Z.bin"):
         grid.tofile(tmp_path/filename)
     src=mod.ERA5Annex3Source(tmp_path,verify_size=True)
+    source_meta = src.metadata()
+    assert source_meta.provenance["source_fingerprint"] == src.source_fingerprint
+    assert {x["name"] for x in source_meta.provenance["source_files"]} == {"P.bin", "T.bin", "WV.bin", "Z.bin"}
     # Latitude -89.75 -> row 1; longitude -179.75 -> col 1.
     tile=src.load_region((-89.75,-89.5),(-179.75,-179.5),margin_deg=0)
     assert tile.pressure_total_hpa[0,0,0] == pytest.approx(110.)
@@ -332,3 +335,18 @@ def test_stockholm_era5_profile_extract_short_gap_extension(tmp_path):
     assert bool(state_33.valid)
     assert report_33['extended_column_count'] == 1
     assert report_33['already_covered_column_count'] == 3
+
+
+def test_tile_cache_preserves_extension_mask_and_source_provenance(tmp_path):
+    f = make_field()
+    mask = np.zeros(f.shape, dtype=bool)
+    mask[..., 0] = True
+    meta = AtmosphereMetadata("annex3", "prepared", "annual", "test",
+        provenance={"source_fingerprint": "abc123", "source_fingerprint_method": "test"})
+    field = AtmosphericField(f.latitudes_deg, f.longitudes_deg,
+        f.altitude_km_amsl, f.pressure_total_hpa, f.temperature_k,
+        f.water_vapour_density_g_m3, meta, mask)
+    key = tile_cache_key("abc123", (0, 1), (10, 11), 0.25)
+    loaded = load_tile(save_tile(field, tmp_path, key))
+    np.testing.assert_array_equal(loaded.lower_boundary_extension_mask, mask)
+    assert loaded.metadata.provenance["source_fingerprint"] == "abc123"

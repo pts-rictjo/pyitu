@@ -1,0 +1,10 @@
+{
+  "locations": [
+    {"name": "Stockholm", "latitude_deg": 59.33, "longitude_deg": 18.07}
+  ],
+  "azimuths_deg": [0.0, 90.0, 180.0, 270.0],
+  "elevations_deg": [10.0, 30.0, 90.0],
+  "frequencies_ghz": [10.0, 22.235, 60.0],
+  "segment_counts": [1024, 2048, 4096],
+  "lower_boundary_extension_max_m": 50.0
+}

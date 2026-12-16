@@ -56,6 +56,9 @@ The package provides a source-independent atmospheric field interface and a read
 weather fields. The reader memory-maps the official binary maps, extracts
 regional tiles, and interpolates each neighbouring vertical profile using its
 own geometric-altitude coordinates before bilinear horizontal interpolation.
+Pressure, temperature, water-vapour density and altitude are now filtered
+using one joint-valid level mask, so the interpolated thermodynamic state is
+constructed from a common set of source model levels.
 
 ```python
 from pyitu.atmosphere import ERA5Annex3Source
@@ -73,6 +76,14 @@ A portable regional tile can be extracted from the official global maps with
 `tools/extract_p835_annex3_region.py`; see `docs/ATMOSPHERE.md` for the
 command-line example and tile format. The extractor preserves all 138 levels
 and the original float32 source values.
+
+A reproducible research example for finite vertical coverage and slant-path
+attenuation is provided in
+[`examples/validation/p835_vertical_coverage/`](examples/validation/p835_vertical_coverage/).
+It compares P.835 Annex 1, truncated Annex 3 and an explicitly experimental
+Annex 3 + Annex 1 hybrid on matched straight-ray geometry. It reports the
+upper-path reference contribution and transition-state mismatch separately;
+it is not a normative ITU-R method.
 
 Prepared fields can be transferred once to the optional JAX backend with
 `pyitu.atmosphere.jax.prepare_jax_field` and sampled with `sample_jax` inside
@@ -311,10 +322,10 @@ switch it per concurrently running study. See `ATMOSPHERE.md` for details.
 
 ### Atmospheric interpolation with missing vertical levels
 
-The P.835/ERA5 atmospheric sampler filters non-finite altitude/value pairs
-independently for each atmospheric variable before vertical interpolation.
-This permits a ray sample to use valid bracketing levels even when unrelated
-model levels are missing (for example below local terrain). Interpolation still
-requires at least two strictly ordered finite pairs and never extrapolates
-beyond the available vertical domain. The NumPy and JAX samplers follow the
-same rule.
+The P.835/ERA5 atmospheric sampler uses a joint validity mask across
+geometric altitude, pressure, temperature and water-vapour density before
+vertical interpolation. This prevents a thermodynamic state from being
+assembled from different subsets of source model levels. Interpolation still
+requires at least two strictly ordered jointly valid levels and never
+extrapolates beyond their common vertical domain. The NumPy and JAX samplers
+follow the same rule.

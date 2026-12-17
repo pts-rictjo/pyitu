@@ -97,3 +97,17 @@ def test_s1528_1_transition_to_far_sidelobe_is_continuous():
     y = 6.32*psi_b*10**(0.04*(gm+ln-lf))
     assert antennas.s1528_1(18.8, y, gm, psi_b, LN=ln, far_sidelobe=lf) == pytest.approx(lf)
     assert antennas.s1528_1(18.8, y+1e-5, gm, psi_b, LN=ln, far_sidelobe=lf) == pytest.approx(lf)
+
+
+def test_s1528_1_out_of_scope_override_is_explicit():
+    # The model remains protected by default but can be deliberately forced
+    # by a higher-level study configuration that records the extrapolation.
+    with pytest.raises(ValueError, match="below 30 GHz"):
+        antennas.s1528_1(75.75, 5.0, 40.0, 1.0)
+    forced = antennas.s1528_1(75.75, 5.0, 40.0, 1.0, allow_out_of_scope=True)
+    assert __import__("math").isfinite(forced)
+    with pytest.raises(ValueError, match="below 30 GHz"):
+        antennas.s1528_1_orbit_class(75.75, 5.0, 40.0, 1.0)
+    forced_orbit = antennas.s1528_1_orbit_class(75.75, 5.0, 40.0, 1.0,
+                                                allow_out_of_scope=True)
+    assert __import__("math").isfinite(forced_orbit)

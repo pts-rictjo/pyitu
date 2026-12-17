@@ -556,7 +556,7 @@ def f699_9(freq, phi, D, Gmax=None):
 
 
 def s1528_1(freq, phi, Gmax, psi_b, LN=-20.0, *, beam_axis_ratio=1.0,
-            far_sidelobe=0.0, back_lobe=None):
+            far_sidelobe=0.0, back_lobe=None, allow_out_of_scope=False):
     """ITU-R S.1528-1 recommends 1.2 multiple-beam NGSO reference pattern.
 
     ``psi_b`` is the half-power beamwidth (half the 3-dB beamwidth) in
@@ -564,9 +564,14 @@ def s1528_1(freq, phi, Gmax, psi_b, LN=-20.0, *, beam_axis_ratio=1.0,
     beam-axis ratio z (>=1). ``freq`` is accepted for API consistency and
     reserved for future wavelength-derived beamwidth helpers; this mask is
     angular once psi_b is supplied. Supports LN=-15,-20,-25,-30 dB.
+    Frequencies >=30 GHz require the explicit ``allow_out_of_scope=True``
+    switch; doing so is an extrapolation, not an extension of Recommendation
+    scope, and must be recorded by the calling application.
     """
-    if not np.isfinite(freq) or not 0 < freq < 30:
-        raise ValueError("S.1528-1 applies below 30 GHz; frequency must be positive")
+    if not np.isfinite(freq) or freq <= 0:
+        raise ValueError("Frequency must be positive and finite")
+    if freq >= 30 and not allow_out_of_scope:
+        raise ValueError("S.1528-1 applies below 30 GHz; set allow_out_of_scope=True only for an explicitly documented extrapolation")
     if LN not in (-15, -20, -25, -30):
         raise ValueError("LN must be -15, -20, -25 or -30 dB")
     vals = (Gmax, psi_b, beam_axis_ratio, far_sidelobe)
@@ -603,15 +608,20 @@ def s1528_1(freq, phi, Gmax, psi_b, LN=-20.0, *, beam_axis_ratio=1.0,
     return float(out) if out.ndim == 0 else out
 
 
-def s1528_1_orbit_class(freq, phi, Gmax, psi_b, orbit_class="LEO", *, far_sidelobe=0.0):
+def s1528_1_orbit_class(freq, phi, Gmax, psi_b, orbit_class="LEO", *, far_sidelobe=0.0,
+                        allow_out_of_scope=False):
     """S.1528-1 recommends 1.3 simplified LEO/MEO pattern (D/lambda < 35).
 
     ``psi_b`` is half the 3-dB beamwidth in degrees. ``orbit_class`` is
     ``'LEO'`` or ``'MEO'``. The equations are the explicit simplified mask
     in recommends 1.3, not the multiple-beam mask in recommends 1.2.
+    Frequencies >=30 GHz require ``allow_out_of_scope=True`` and must be
+    reported by the calling application as an extrapolation.
     """
-    if not np.isfinite(freq) or not 0 < freq < 30:
-        raise ValueError("S.1528-1 applies below 30 GHz")
+    if not np.isfinite(freq) or freq <= 0:
+        raise ValueError("Frequency must be positive and finite")
+    if freq >= 30 and not allow_out_of_scope:
+        raise ValueError("S.1528-1 applies below 30 GHz; set allow_out_of_scope=True only for an explicitly documented extrapolation")
     if orbit_class.upper() not in ("LEO", "MEO"):
         raise ValueError("orbit_class must be 'LEO' or 'MEO'")
     if not np.isfinite(Gmax) or not np.isfinite(psi_b) or psi_b <= 0 or not np.isfinite(far_sidelobe):
@@ -631,3 +641,123 @@ def s1528_1_orbit_class(freq, phi, Gmax, psi_b, orbit_class="LEO", *, far_sidelo
     out[~(main | side)] = far_sidelobe
     return float(out) if out.ndim == 0 else out
 
+
+
+def _f1245_inputs(freq, phi, diameter, gmax):
+    f = np.asarray(freq, dtype=float)
+    p = np.asarray(phi, dtype=float)
+    if np.any(~np.isfinite(f)) or np.any((f < 1.0) | (f > 86.0)):
+        raise ValueError("F.1245-3 is defined for 1 to 86 GHz")
+    if not np.isfinite(diameter) or diameter <= 0:
+        raise ValueError("Antenna diameter must be positive and finite")
+    if np.any(~np.isfinite(p)) or np.any((p < 0.0) | (p > 180.0)):
+        raise ValueError("Off-axis angle must be finite and in [0, 180] degrees")
+    f, p = np.broadcast_arrays(f, p)
+    x = diameter * f * 1e9 / c0
+    gm = 20.0 * np.log10(x) + 7.7 if gmax is None else np.broadcast_to(np.asarray(gmax, dtype=float), f.shape)
+    if np.any(~np.isfinite(gm)):
+        raise ValueError("Peak gain must be finite")
+    g1 = 2.0 + 15.0 * np.log10(x)
+    if np.any(gm < g1):
+        raise ValueError("Peak gain must be at least the first sidelobe gain")
+    phim = 20.0 / x * np.sqrt(np.maximum(gm - g1, 0.0))
+    return f, p, x, gm, g1, phim
+
+
+def f1245_3(freq, phi, D, Gmax=None, *, polarization_advantage=False):
+    """ITU-R F.1245-3 (01/2019) average co-polar pattern for point-to-point FWS.
+
+    Parameters use GHz, degrees and metres. ``Gmax`` is optional and defaults
+    to the Recommendation's D/lambda relationship. This is the main-text
+    average sidelobe model (recommends 2.1/2.2), intended for aggregate or
+    time-varying interference cases. For the distinct Annex 1 generalized
+    spatial-statistical pattern, use :func:`f1245_3_generalized`.
+
+    The recommendation covers 1--86 GHz and rotationally symmetric antennas.
+    Only co-polar gain is returned. ``polarization_advantage=True`` applies
+    Note 7's -1.7 dB effective-gain adjustment strictly inside the 3-dB
+    main-beam angle; it is an explicit modelling choice, not a default.
+    """
+    f, p, x, gm, g1, phim = _f1245_inputs(freq, phi, D, Gmax)
+    high = f >= 70.0
+    large = x > 100.0
+    out = np.empty(f.shape, dtype=float)
+
+    # D/lambda > 100: first-sidelobe plateau and average sidelobe envelope.
+    m = large
+    phir = 12.02 * x**(-0.6)
+    plateau_end = np.maximum(phim, phir)
+    main = m & (p < phim)
+    plateau = m & ~main & (p < plateau_end)
+    outer = m & ~main & ~plateau
+    out[main] = (gm - 2.5e-3 * (x * p)**2)[main]
+    out[plateau] = g1[plateau]
+    limit = np.where(high, 120.0, 48.0)
+    log_region = outer & (p < limit)
+    floor_region = outer & ~log_region
+    out[log_region] = 29.0 - 25.0*np.log10(p[log_region])
+    out[floor_region] = np.where(high[floor_region], -23.0, -13.0)
+
+    # D/lambda <= 100: energy-constrained average sidelobe model.
+    small = ~large
+    main_s = small & (p < phim)
+    side_s = small & ~main_s
+    out[main_s] = (gm - 2.5e-3 * (x * p)**2)[main_s]
+    limit_s = np.where(high, 120.0, 48.0)
+    log_s = side_s & (p < limit_s)
+    floor_s = side_s & ~log_s
+    out[log_s] = (39.0 - 5.0*np.log10(x) - 25.0*np.log10(np.maximum(p, 1e-300)))[log_s]
+    out[floor_s] = np.where(high[floor_s], -13.0, -3.0) - 5.0*np.log10(x[floor_s])
+
+    # At exact boresight, the limiting main-beam value is Gmax.
+    out = np.where(p == 0.0, gm, out)
+    if polarization_advantage:
+        phi_3db = 35.0 / x
+        apply = (p > 0.0) & (p < phi_3db)
+        out = np.where(apply, out - 1.7, out)
+    return float(out) if out.ndim == 0 else out
+
+
+def f1245_3_generalized(freq, phi, D, Gmax=None):
+    """ITU-R F.1245-3 Annex 1 generalized pattern for spatial statistics.
+
+    This is distinct from the main-text average pattern. It models sinusoidal
+    sidelobe variation around the average envelope and is provided for the
+    Recommendation's provisional few-entry spatial-statistical application.
+    Inputs use GHz, degrees and metres; output is co-polar gain in dBi.
+    """
+    f, p, x, gm, g1, _ = _f1245_inputs(freq, phi, D, Gmax)
+    high = f >= 70.0
+    large = x > 100.0
+    out = np.empty(f.shape, dtype=float)
+
+    # D/lambda > 100, Annex 1 equations (1)-(2).
+    xr = 15.85 * x**(-0.6)
+    fr = 10.0*np.log10(0.9*np.sin(np.pi*p/(2.0*xr))**2 + 0.1)
+    ga = gm - 2.5e-3*(x*p)**2
+    gb = g1 + fr
+    inside = large & (p < xr)
+    out[inside] = np.maximum(ga, gb)[inside]
+    outer = large & ~inside
+    lim = np.where(high, 120.0, 48.0)
+    log_region = outer & (p < lim)
+    floor_region = outer & ~log_region
+    out[log_region] = (32.0 - 25.0*np.log10(np.maximum(p, 1e-300)) + fr)[log_region]
+    out[floor_region] = (np.where(high, -20.0, -10.0) + fr)[floor_region]
+
+    # D/lambda <= 100, Annex 1 equations (3)-(4).
+    xr_s = 39.8 * x**(-0.8)
+    fr_s = 10.0*np.log10(0.9*np.sin(np.pi*p/(2.0*xr_s))**2 + 0.1)
+    ga_s = gm - 2.5e-3*(x*p)**2
+    gb_s = g1 + fr_s
+    inside_s = (~large) & (p < xr_s)
+    out[inside_s] = np.maximum(ga_s, gb_s)[inside_s]
+    outer_s = (~large) & ~inside_s
+    lim_s = np.where(high, 120.0, 48.0)
+    log_s = outer_s & (p < lim_s)
+    floor_s = outer_s & ~log_s
+    out[log_s] = (42.0 - 5.0*np.log10(x) - 25.0*np.log10(np.maximum(p, 1e-300)) + fr_s)[log_s]
+    out[floor_s] = (np.where(high, -10.0, -5.0) - 5.0*np.log10(x) + fr_s)[floor_s]
+
+    out = np.where(p == 0.0, gm, out)
+    return float(out) if out.ndim == 0 else out

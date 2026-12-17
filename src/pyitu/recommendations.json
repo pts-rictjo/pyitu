@@ -6,7 +6,7 @@
       "recommendation": "ITU-R P.676-13",
       "revision": "13",
       "approval": "2022-08",
-      "scope": "Annex 1 line-by-line gaseous specific attenuation (1\u20131000 GHz), \u00a72.2.1 layered slant integration and \u00a75 grid-point attenuation interpolation",
+      "scope": "Annex 1 line-by-line gaseous specific attenuation (1–1000 GHz), §2.2.1 layered slant integration and §5 grid-point attenuation interpolation",
       "status": "implemented-with-caveats",
       "module": "pyitu.p676, pyitu.p676_path, pyitu.atmosphere.jax.propagation",
       "functions": [
@@ -51,7 +51,7 @@
       "recommendation": "ITU-R P.835-7",
       "revision": "7",
       "approval": "2024-08",
-      "scope": "Annex 1 global reference atmosphere, geometric heights 0\u2013100 km",
+      "scope": "Annex 1 global reference atmosphere, geometric heights 0–100 km",
       "status": "implemented",
       "module": "pyitu.p835",
       "functions": [
@@ -72,7 +72,7 @@
       "recommendation": "ITU-R P.835-7",
       "revision": "7",
       "approval": "2024-08",
-      "scope": "Annex 2 seasonal reference atmospheres at low (15\u00b0), mid (45\u00b0) and high (60\u00b0) latitude anchors, with prescribed linear latitude interpolation; geometric heights 0\u2013100 km",
+      "scope": "Annex 2 seasonal reference atmospheres at low (15°), mid (45°) and high (60°) latitude anchors, with prescribed linear latitude interpolation; geometric heights 0–100 km",
       "status": "implemented-with-caveats",
       "module": "pyitu.p835",
       "functions": [
@@ -91,7 +91,7 @@
       "recommendation": "ITU-R P.835-7",
       "revision": "7",
       "approval": "2024-08",
-      "scope": "Annex 3 ERA5 1991\u20132020 mean monthly and annual gridded vertical profiles; regional field loading and spatial/vertical interpolation",
+      "scope": "Annex 3 ERA5 1991–2020 mean monthly and annual gridded vertical profiles; regional field loading and spatial/vertical interpolation",
       "status": "implemented-with-caveats",
       "module": "pyitu.atmosphere",
       "functions": [
@@ -153,7 +153,31 @@
         "tests/test_antennas.py"
       ],
       "limitations": [
-        "Recommends 2.3 (100 MHz\u20131 GHz) is not implemented."
+        "Recommends 2.3 (100 MHz–1 GHz) is not implemented."
+      ]
+    },
+    {
+      "id": "itu-r-f.1245-3",
+      "recommendation": "ITU-R F.1245-3",
+      "revision": "3",
+      "approval": "2019-01",
+      "scope": "Average co-polar radiation pattern for point-to-point fixed wireless antennas, 1-86 GHz; main-text recommends 2.1/2.2 and Annex 1 generalized spatial-statistical pattern.",
+      "status": "implemented-with-caveats",
+      "module": "pyitu.antennas",
+      "functions": [
+        "f1245_3",
+        "f1245_3_generalized"
+      ],
+      "source_url": "https://www.itu.int/rec/R-REC-F.1245-3-201901-I/en",
+      "validation": [
+        "tests/test_f1245.py",
+        "ITU-R F.1245-3 recommends 2.1/2.2 and Annex 1 equations"
+      ],
+      "limitations": [
+        "1-86 GHz only; no extrapolation outside the stated range.",
+        "Rotationally symmetric antenna model; only co-polar gain is represented.",
+        "Main-text model is the average pattern for multiple/time-varying interference entries. Annex 1 is a separate provisional generalized model for spatial-statistical few-entry cases.",
+        "Note 7 polarization advantage is an explicit optional -1.7 dB adjustment only within the 3 dB main-beam angle; cross-polar pattern is not otherwise modelled."
       ]
     },
     {
@@ -281,7 +305,7 @@
       "recommendation": "ITU-R P.619-6",
       "revision": "6",
       "approval": "2025-09",
-      "scope": "P.619-6 Attachment C equations 29-47, Attachment D equations 48-50, \u00a72.2 depolarization conversions (equations 2-6), P.834-9 beam-spreading equations 15-16, caller-driven Annex 1 equation 14 single-entry composition; overall P.619 scope 0.1-100 GHz, Attachment E ray clearance equations 51-59, \u00a72.6 local terrain diffraction and ducting adjustment equations 11-13, and P.526-16 \u00a74.6 Earth-space slant-path terrain diffraction; P.452-18 Attachment 2 equations 137-141 geometric horizon analysis only, P.452-18 Attachment 2 smooth-Earth profile fit and effective-height/roughness equations 146-157 (geometry only); P.526-16 \u00a75.1 finite-width three-edge screen estimates (equations 26, 31, 71, 72); opt-in negative apparent elevation for P.526-16 \u00a74.6 using caller-validated P.619 Attachment-E ray heights; P.526-16 \u00a74.2 single rounded obstacle equations 31-38; \u00a74.3 similar-strength double isolated edges equations 39-40; \u00a74.4 cascaded-cylinder calculator equations 31-48 for caller-fitted cylinders and supplied sub-path losses; Attachment 2 sub-path equations 124-129; versioned TerrainDiffractionResult contract v1.0; P.526-16 \u00a74.3 predominant-edge double-obstacle method equations 41-43; P.526-16 \u00a74.4 stretched-string profile extraction, <=250 m adjacent-point grouping, Attachment-1 cylinder fitting equations 107-123 and Attachment-2 sub-path integration equations 124-129; P.526-16 \u00a73.2 smooth spherical-Earth diffraction equations 21-25 at >=10 MHz using \u00a73.1.1 first-residue calculation (K>1 requires P.368); P.526-16 \u00a74.5 general terrestrial Delta-Bullington equations 49-66",
+      "scope": "P.619-6 Attachment C equations 29-47, Attachment D equations 48-50, §2.2 depolarization conversions (equations 2-6), P.834-9 beam-spreading equations 15-16, caller-driven Annex 1 equation 14 single-entry composition; overall P.619 scope 0.1-100 GHz, Attachment E ray clearance equations 51-59, §2.6 local terrain diffraction and ducting adjustment equations 11-13, and P.526-16 §4.6 Earth-space slant-path terrain diffraction; P.452-18 Attachment 2 equations 137-141 geometric horizon analysis only, P.452-18 Attachment 2 smooth-Earth profile fit and effective-height/roughness equations 146-157 (geometry only); P.526-16 §5.1 finite-width three-edge screen estimates (equations 26, 31, 71, 72); opt-in negative apparent elevation for P.526-16 §4.6 using caller-validated P.619 Attachment-E ray heights; P.526-16 §4.2 single rounded obstacle equations 31-38; §4.3 similar-strength double isolated edges equations 39-40; §4.4 cascaded-cylinder calculator equations 31-48 for caller-fitted cylinders and supplied sub-path losses; Attachment 2 sub-path equations 124-129; versioned TerrainDiffractionResult contract v1.0; P.526-16 §4.3 predominant-edge double-obstacle method equations 41-43; P.526-16 §4.4 stretched-string profile extraction, <=250 m adjacent-point grouping, Attachment-1 cylinder fitting equations 107-123 and Attachment-2 sub-path integration equations 124-129; P.526-16 §3.2 smooth spherical-Earth diffraction equations 21-25 at >=10 MHz using §3.1.1 first-residue calculation (K>1 requires P.368); P.526-16 §4.5 general terrestrial Delta-Bullington equations 49-66",
       "status": "partial",
       "module": "pyitu.p619",
       "functions": [
@@ -325,20 +349,20 @@
         "tests/test_p619.py: XPD attenuation, hydrometeor equation (6), Faraday rotation equations (3)-(4), and input-domain checks",
         "tests/test_p619.py: dense direct quadrature of P.619 equation (29) compared with the spherical-layer summation (shared gas/refractivity kernels)",
         "tests/test_p619.py: Attachment E low-angle 1-km ray integration and high-angle equation (59), including the P.619 Figure 10 ray-height example",
-        "tests/test_p619.py: P.619 equations (11)-(13), P.526-16 \u00a74.1 equation (31), \u00a74.6 equations (26), (67), (69)-(70), clearance, ducting adjustment and input validation",
+        "tests/test_p619.py: P.619 equations (11)-(13), P.526-16 §4.1 equation (31), §4.6 equations (26), (67), (69)-(70), clearance, ducting adjustment and input validation",
         "tests/test_p619.py: P.452-18 horizon geometry LoS/transhorizon, reverse-direction and padded batch profiles; great-circle coordinate interpolation and terrain sampler nodata controls",
         "optional JAX test: the P.452 horizon array kernel is compiled with jax.jit and compared against NumPy",
         "tests/test_p619.py: P.452-18 equations 147-150 independent scalar integration, effective heights, roughness, padded batches and JAX JIT parity",
         "tests/test_p619.py: raster CRS reprojection and point sampling, explicit vertical datum, DEM-resolution-driven profile sampling, station radial surroundings, and non-destructive profile QC",
-        "tests/test_p619.py: P.526-16 \u00a75.1 three-edge finite-width screen equations (71)-(72), batched geometry, and negative-elevation opt-in/guard",
+        "tests/test_p619.py: P.526-16 §5.1 three-edge finite-width screen equations (71)-(72), batched geometry, and negative-elevation opt-in/guard",
         "tests/test_p619.py: explicit nodata rejection and bounded linear interpolation, endpoint no-extrapolation, and input immutability",
-        "tests/test_diffraction_contract.py: independent scalar equation references for P.526-16 \u00a74.2 rounded obstacles and \u00a74.3 double isolated edges",
-        "tests/test_diffraction_contract.py: P.526-16 \u00a74.4 cylinder cascade equations, Attachment 2 equations 124-129, and JSON contract serialization",
+        "tests/test_diffraction_contract.py: independent scalar equation references for P.526-16 §4.2 rounded obstacles and §4.3 double isolated edges",
+        "tests/test_diffraction_contract.py: P.526-16 §4.4 cylinder cascade equations, Attachment 2 equations 124-129, and JSON contract serialization",
         "tests/test_diffraction_contract.py: P.526-16 Figure 9 knife-edge table anchor and P.619-6 Figure 10 obstruction geometry/equation (12a) anchor",
-        "tests/test_diffraction_contract.py: independent scalar equation reference for P.526-16 \u00a74.3 predominant-edge equations 41-43",
+        "tests/test_diffraction_contract.py: independent scalar equation reference for P.526-16 §4.3 predominant-edge equations 41-43",
         "tests/test_diffraction_contract.py: independent scalar Attachment-1 single-ridge fit, terminal-ground-height guard, and profile-to-cascade parity",
-        "tests/test_p526_delta_bullington.py: P.526-16 \u00a73.2 short-path and trans-horizon limits, \u00a74.5 smooth-profile identity, terrain ridge, AMSL translation invariance, nonuniform sampling and K>1 guard",
-        "tests/test_earth_space_diffraction_reference.py: P.619 Attachment-E / P.526 \u00a74.6 reference scenarios at 0.1\u00b0, 1\u00b0, 5\u00b0 and negative apparent elevation opt-in"
+        "tests/test_p526_delta_bullington.py: P.526-16 §3.2 short-path and trans-horizon limits, §4.5 smooth-profile identity, terrain ridge, AMSL translation invariance, nonuniform sampling and K>1 guard",
+        "tests/test_earth_space_diffraction_reference.py: P.619 Attachment-E / P.526 §4.6 reference scenarios at 0.1°, 1°, 5° and negative apparent elevation opt-in"
       ],
       "limitations": [
         "Figure 3/4 tests reproduce the published scenario inputs but are not digitized official curve comparisons or independent reference vectors.",
@@ -347,7 +371,7 @@
         "Hydrometeor XPD prediction is not implemented; equation (6) requires caller-supplied XPD from an applicable P.618 rain/ice procedure.",
         "Faraday rotation requires caller-supplied total electron content and path-average geomagnetic field magnitude; field orientation and complete polarization-vector geometry are not modelled.",
         "XPD conversion functions convert a supplied discrimination ratio to attenuation; they do not predict XPD from propagation conditions.",
-        "The simpler terrain-diffraction API implements the P.619 single-dominant wide-terrain knife-edge approximation. The separate P.526-16 \u00a74.6 API implements the blended Earth-space slant-path method using P.619 Attachment-E ray input. Negative apparent elevation is opt-in and may underestimate diffraction over smooth beyond-line-of-sight terrain. The \u00a75.1 finite-width screen API uses a three-independent-edge approximation, not UTD/full-wave analysis.",
+        "The simpler terrain-diffraction API implements the P.619 single-dominant wide-terrain knife-edge approximation. The separate P.526-16 §4.6 API implements the blended Earth-space slant-path method using P.619 Attachment-E ray input. Negative apparent elevation is opt-in and may underestimate diffraction over smooth beyond-line-of-sight terrain. The §5.1 finite-width screen API uses a three-independent-edge approximation, not UTD/full-wave analysis.",
         "P.619 Attachment E ray tracing requires caller-supplied terrain distance samples and azimuthal profile; the low-angle ray is stepped at 1 km and is valid only to 10 km ray altitude.",
         "Clutter, building entry, precipitation scatter, differential rain attenuation and multiple-entry procedures remain unimplemented.",
         "P.452-18 support is restricted to Attachment 2 horizon geometry equations 137-141; it is not the P.452 propagation-loss procedure and is not applicable as an E-band propagation model. The geometric kernel assumes a contiguous profile, supplied effective Earth radius and a common padded sample length for batches.",
@@ -355,10 +379,10 @@
         "Rasterio/pyproj terrain acquisition is optional and limited to one raster band; no vertical datum conversion, mosaicking, remote acquisition, or interpolation is performed. Internal nodata gaps require an explicit policy before use by P.452 kernels.",
         "Station surroundings are independent diagnostics and are not merged into the P.452 centreline profile. DEM sampling uses nearest-pixel point sampling.",
         "Linear nodata resolution is an explicit user-selected approximation, bounded by max_gap_samples; it is not a standards-prescribed DEM reconstruction method.",
-        "P.526-16 \u00a74.5 complete general terrestrial Delta-Bullington and \u00a73 spherical-Earth methods are not implemented.",
+        "P.526-16 §4.5 complete general terrestrial Delta-Bullington and §3 spherical-Earth methods are not implemented.",
         "P.526 Attachment-2 negative sub-path enhancements are suppressed to zero in the non-negative path-loss result contract.",
         "TerrainDiffractionResult v1.0 is a stable additive contract; diagnostics remain model-specific and are not schema-stable.",
-        "P.526-16 \u00a74.4 profile-to-cylinder fitting is implemented but remains sensitive to DEM sampling and grouping; inspect extracted string points, groups and fitted radii for study profiles."
+        "P.526-16 §4.4 profile-to-cylinder fitting is implemented but remains sensitive to DEM sampling and grouping; inspect extracted string points, groups and fitted radii for study profiles."
       ]
     }
   ]

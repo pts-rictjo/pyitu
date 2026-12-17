@@ -428,3 +428,72 @@ def tabulated_pattern_gain(azimuth_offset_deg, elevation_offset_deg,
     v10, v11 = values[ie+1, ia], values[ie+1, ia+1]
     return ((1-ta)*(1-te)*v00 + ta*(1-te)*v01 +
             (1-ta)*te*v10 + ta*te*v11)
+
+
+def f1245_3(freq_ghz, phi_deg, diameter_m, gmax_db=None,
+             polarization_advantage=False):
+    """JAX kernel for ITU-R F.1245-3 main-text average co-polar pattern.
+
+    Host-side validation should be performed with ``pyitu.antennas.f1245_3``.
+    The optional polarization adjustment is Note 7's -1.7 dB inside the
+    3-dB main-beam angle only.
+    """
+    f, phi = jnp.broadcast_arrays(jnp.asarray(freq_ghz), jnp.asarray(phi_deg))
+    x = jnp.asarray(diameter_m)*f*1e9/C0
+    gm = 20.0*jnp.log10(x)+7.7 if gmax_db is None else jnp.broadcast_to(jnp.asarray(gmax_db), f.shape)
+    g1 = 2.0+15.0*jnp.log10(x)
+    phim = 20.0/x*jnp.sqrt(jnp.maximum(gm-g1, 0.0))
+    high = f >= 70.0
+    large = x > 100.0
+    phir = 12.02*x**(-0.6)
+    end = jnp.maximum(phim, phir)
+    large_gain = jnp.where(phi < phim, gm-2.5e-3*(x*phi)**2,
+                 jnp.where(phi < end, g1,
+                   jnp.where(phi < jnp.where(high, 120.0, 48.0),
+                             29.0-25.0*jnp.log10(jnp.maximum(phi, 1e-30)),
+                             jnp.where(high, -23.0, -13.0))))
+    small_gain = jnp.where(phi < phim, gm-2.5e-3*(x*phi)**2,
+                 jnp.where(phi < jnp.where(high, 120.0, 48.0),
+                           39.0-5.0*jnp.log10(x)-25.0*jnp.log10(jnp.maximum(phi, 1e-30)),
+                           jnp.where(high, -13.0, -3.0)-5.0*jnp.log10(x)))
+    gain = jnp.where(large, large_gain, small_gain)
+    gain = jnp.where(phi == 0.0, gm, gain)
+    if polarization_advantage:
+        gain = jnp.where((phi > 0.0) & (phi < 35.0/x), gain-1.7, gain)
+    return gain
+
+
+def f1245_3_generalized(freq_ghz, phi_deg, diameter_m, gmax_db=None):
+    """JAX kernel for the F.1245-3 Annex 1 generalized spatial-statistical pattern."""
+    f, phi = jnp.broadcast_arrays(jnp.asarray(freq_ghz), jnp.asarray(phi_deg))
+    x = jnp.asarray(diameter_m)*f*1e9/C0
+    gm = 20.0*jnp.log10(x)+7.7 if gmax_db is None else jnp.broadcast_to(jnp.asarray(gmax_db), f.shape)
+    g1 = 2.0+15.0*jnp.log10(x)
+    high = f >= 70.0
+    large = x > 100.0
+
+    xr = 15.85*x**(-0.6)
+    fr = 10.0*jnp.log10(0.9*jnp.sin(jnp.pi*phi/(2.0*xr))**2+0.1)
+    ga = gm-2.5e-3*(x*phi)**2
+    gb = g1+fr
+    large_inner = jnp.maximum(ga, gb)
+    large_outer = jnp.where(phi < jnp.where(high,120.0,48.0),
+                            32.0-25.0*jnp.log10(jnp.maximum(phi,1e-30))+fr,
+                            jnp.where(high,-20.0,-10.0)+fr)
+    large_gain = jnp.where(phi < xr, large_inner, large_outer)
+
+    xr_s = 39.8*x**(-0.8)
+    fr_s = 10.0*jnp.log10(0.9*jnp.sin(jnp.pi*phi/(2.0*xr_s))**2+0.1)
+    ga_s = gm-2.5e-3*(x*phi)**2
+    gb_s = g1+fr_s
+    small_inner = jnp.maximum(ga_s, gb_s)
+    small_outer = jnp.where(phi < jnp.where(high,120.0,48.0),
+                            42.0-5.0*jnp.log10(x)-25.0*jnp.log10(jnp.maximum(phi,1e-30))+fr_s,
+                            jnp.where(high,-10.0,-5.0)-5.0*jnp.log10(x)+fr_s)
+    small_gain = jnp.where(phi < xr_s, small_inner, small_outer)
+    gain = jnp.where(large, large_gain, small_gain)
+    return jnp.where(phi == 0.0, gm, gain)
+
+
+f1245_3_jit = jax.jit(f1245_3, static_argnames=("polarization_advantage",))
+f1245_3_generalized_jit = jax.jit(f1245_3_generalized)

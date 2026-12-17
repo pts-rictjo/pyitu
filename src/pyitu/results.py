@@ -130,3 +130,57 @@ class PropagationResult:
             "provenance": plain(self.provenance), "diagnostics": plain(self.diagnostics),
             "warnings": list(self.warnings),
         }
+
+
+@dataclass(frozen=True)
+class TerrainDiffractionResult(PropagationResult):
+    """Versioned, application-facing terrain/obstacle diffraction contract.
+
+    It remains a PropagationResult, so existing consumers can use the common
+    loss envelope. The added fields remove the need for callers to inspect
+    recommendation-specific diagnostics to discover the mechanism or geometry.
+    """
+    mechanism: str = "unspecified"
+    frequency_ghz: Any = None
+    geometry: Mapping[str, Any] = field(default_factory=dict)
+    data_quality: Mapping[str, Any] = field(default_factory=dict)
+    applicability: Mapping[str, Any] = field(default_factory=dict)
+    contract_version: str = "1.0"
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if self.contract_version != "1.0":
+            raise ValueError("unsupported terrain-diffraction contract version")
+        if not self.mechanism.strip():
+            raise ValueError("mechanism must be a non-empty identifier")
+        if self.frequency_ghz is None:
+            raise ValueError("frequency_ghz is required by the terrain-diffraction contract")
+        f = _finite_array(self.frequency_ghz, "frequency_ghz")
+        if np.any(f <= 0):
+            raise ValueError("frequency_ghz must be positive")
+        object.__setattr__(self, "frequency_ghz", f)
+        object.__setattr__(self, "geometry", dict(self.geometry))
+        object.__setattr__(self, "data_quality", dict(self.data_quality))
+        object.__setattr__(self, "applicability", dict(self.applicability))
+
+    def to_dict(self) -> dict[str, Any]:
+        payload = super().to_dict()
+        def plain(value):
+            if isinstance(value, np.ndarray):
+                return value.tolist()
+            if isinstance(value, np.generic):
+                return value.item()
+            if isinstance(value, Mapping):
+                return {str(k): plain(v) for k, v in value.items()}
+            if isinstance(value, (tuple, list)):
+                return [plain(v) for v in value]
+            return value
+        payload["terrain_diffraction"] = {
+            "contract_version": self.contract_version,
+            "mechanism": self.mechanism,
+            "frequency_ghz": plain(self.frequency_ghz),
+            "geometry": plain(self.geometry),
+            "data_quality": plain(self.data_quality),
+            "applicability": plain(self.applicability),
+        }
+        return payload

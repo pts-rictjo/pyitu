@@ -2,7 +2,7 @@
 
 Implemented components include Attachment C gaseous attenuation, Attachment D
 tropospheric scintillation, Attachment E ray clearance, selected §2.6 terrain
-knife-edge and ducting calculations, P.834 beam spreading, selected P.619
+knife-edge and ducting calculations, P.526-16 §4.6 slant-path diffraction, P.834 beam spreading, selected P.619
 depolarization conversions, and a partial single-entry loss composer. The full
 recommendation and general P.526 slant-path terrain model are not implemented.
 """
@@ -13,7 +13,7 @@ import numpy as np
 
 from .p676 import gasattenuation
 from .p676_path import p676_layer_grid, radio_refractive_index, _profile_on_layers
-from .results import PropagationResult, ExceedanceCurve
+from .results import PropagationResult, ExceedanceCurve, TerrainDiffractionResult
 
 EARTH_RADIUS_KM = 6371.0
 ATMOSPHERE_TOP_KM = 100.45668140236732
@@ -150,7 +150,7 @@ def p619_terrain_diffraction_loss(
     d_peak = float(d[idx])
     h_peak = float(obstruction_m[idx])
     fresnel = 17.314 * np.sqrt(d_peak / float(f))
-    return PropagationResult(
+    return TerrainDiffractionResult(
         model="itu-r-p.619-6-terrain-diffraction-single-knife-edge",
         mode="deterministic", edition="6", attenuation_db=loss,
         components_db={"terrain_diffraction": loss}, status="partial",
@@ -166,6 +166,198 @@ def p619_terrain_diffraction_loss(
                      "first_fresnel_radius_m": fresnel,
                      "fresnel_clearance_rule": "0.6 first-zone clearance; J(v)=0 for v<=-0.78"},
         warnings=("Single dominant wide-terrain knife-edge approximation only. Multi-edge/rolling terrain requires P.526-16 §4.6; finite-width buildings require §5.1.",),
+        mechanism="single_dominant_terrain_edge", frequency_ghz=f,
+        geometry={"terrain_distance_km": d, "terrain_height_m_amsl": terrain, "ray_height_km_amsl": ray},
+        applicability={"recommendation": "ITU-R P.619-6", "section": "2.6", "equations": [11, "12a", "12b"]},
+    )
+
+
+
+def p619_slant_path_diffraction_loss(
+    terrain_distance_km, terrain_height_m_amsl, ray_height_km_amsl,
+    frequency_ghz, apparent_elevation_deg, slant_path_length_km,
+    *, allow_negative_elevation: bool = False,
+) -> PropagationResult:
+    """P.526-16 §4.6 complete blended slant-path terrain diffraction model.
+
+    Implements the Earth-space Bullington construction (§4.6.1), effective
+    plane-Earth construction (§4.6.2), and blend in equations (69)-(70).
+    Terrain samples are supplied as horizontal ground distance from the Earth
+    station, terrain AMSL height, and the P.619 Attachment-E refracted ray
+    height AMSL.  The profile is projected into the local direct-ray frame:
+    along-ray distance = horizontal distance / cos(elevation), and
+    perpendicular obstruction = (terrain - ray height) * cos(elevation).
+
+    ``slant_path_length_km`` is the Earth-station-to-space-terminal path
+    length. The method is intended for the terrain in the lower-end region. Negative
+    apparent elevation is opt-in and requires a validated caller-supplied ray
+    profile. It does not model buildings/screens or atmospheric ducting; add
+    the statistical ducting adjustment separately when appropriate.
+    """
+    f = float(frequency_ghz)
+    theta = float(apparent_elevation_deg)
+    D = float(slant_path_length_km)
+    x, terrain, ray = np.broadcast_arrays(
+        np.asarray(terrain_distance_km, dtype=np.float64),
+        np.asarray(terrain_height_m_amsl, dtype=np.float64),
+        np.asarray(ray_height_km_amsl, dtype=np.float64),
+    )
+    if x.ndim != 1 or x.size < 3 or np.any(~np.isfinite(x)) or np.any(np.diff(x) <= 0):
+        raise ValueError("terrain profile must be finite, strictly increasing and contain >=3 samples")
+    if abs(float(x[0])) > 1e-9:
+        raise ValueError("terrain profile must include the Earth-station origin at distance 0 km")
+    if np.any(~np.isfinite(terrain)) or np.any(~np.isfinite(ray)):
+        raise ValueError("terrain and ray heights must be finite")
+    if not np.isfinite(f) or not 0.1 <= f <= 100.0:
+        raise ValueError("frequency_ghz must be within P.619 scope 0.1..100 GHz")
+    if not np.isfinite(theta) or not -90.0 < theta < 90.0:
+        raise ValueError("apparent_elevation_deg must be finite and strictly between -90 and 90 degrees")
+    if theta < 0.0 and not allow_negative_elevation:
+        raise ValueError("negative apparent elevation requires allow_negative_elevation=True and a validated refracted ray profile")
+    if not np.isfinite(D) or D <= 0:
+        raise ValueError("slant_path_length_km must be finite and positive")
+    if x[0] < 0 or x[-1] <= 0 or x[-1] >= D:
+        raise ValueError("terrain distances must lie in [0, slant_path_length_km)")
+
+    c = max(float(np.cos(np.deg2rad(theta))), 1e-12)
+    s = x / c
+    if s[-1] >= D:
+        raise ValueError("projected terrain samples must lie before the space terminal along the slant path")
+    h = (terrain - 1000.0 * ray) * c  # perpendicular to direct ray, metres
+    interior = s > 0.0
+    s, h = s[interior], h[interior]
+    if s.size < 2:
+        raise ValueError("at least two terrain samples beyond the station are required")
+    d2 = D - s
+    valid = d2 > 0.0
+    s, h, d2 = s[valid], h[valid], d2[valid]
+    if s.size < 2:
+        raise ValueError("at least two terrain samples must precede the space terminal")
+
+    wavelength_km = 0.299792458 / f
+    v = h / 1000.0 * np.sqrt(2.0 * (s + d2) / (wavelength_km * s * d2))
+    idx = int(np.argmax(v))
+    v_peak = float(v[idx])
+    if v_peak <= -0.78:
+        return TerrainDiffractionResult(
+            model="itu-r-p.619-6-p.526-16-slant-path-diffraction",
+            mode="deterministic", edition="P.619-6/P.526-16", attenuation_db=0.0,
+            components_db={"terrain_diffraction": 0.0}, status="partial" if theta < 0.0 else "ok",
+            validity={"frequency_ghz": f, "apparent_elevation_deg": theta,
+                      "negative_elevation_opt_in": bool(allow_negative_elevation),
+                      "slant_path_length_km": D},
+            provenance={"recommendations": ["ITU-R P.619-6", "ITU-R P.526-16"],
+                        "section": "P.526-16 §4.6", "equations": [26, 31, 67, 69, 70]},
+            diagnostics={"maximum_bullington_v": v_peak, "bullington_loss_db": 0.0,
+                         "effective_plane_earth_loss_db": 0.0, "blend_factor": 0.0},
+            warnings=("P.526-16 §4.6 specifies zero diffraction when the Bullington parameter does not exceed -0.78.",) + (("Negative apparent elevation was explicitly enabled; validate the supplied ray geometry and note the smooth-terrain beyond-line-of-sight underestimation caveat.",) if theta < 0.0 else ()),
+            mechanism="earth_space_slant_profile", frequency_ghz=f,
+            geometry={"terrain_distance_km": x, "terrain_height_m_amsl": terrain, "ray_height_km_amsl": ray,
+                      "apparent_elevation_deg": theta, "slant_path_length_km": D},
+            applicability={"recommendation": "ITU-R P.526-16", "section": "4.6", "equations": [26, 31, 67, 69, 70]},
+        )
+
+    # Bullington knife-edge loss J(v), P.526-16 equation (31).
+    j = 6.9 + 20.0 * np.log10(np.sqrt((v_peak - 0.1) ** 2 + 1.0) + v_peak - 0.1)
+    j = max(float(j), 0.0)
+
+    # Effective plane-Earth model: raise each terrain point by R_(1/pi),
+    # then determine the tangent slopes from both path terminals.
+    r_1pi_m = 1000.0 * np.sqrt(wavelength_km * s * d2 / (np.pi * (s + d2)))
+    raised = h + r_1pi_m
+    alpha1 = float(np.max(raised / (1000.0 * s)))
+    alpha2 = float(np.max(raised / (1000.0 * d2)))
+    alpha1, alpha2 = max(alpha1, 0.0), max(alpha2, 0.0)
+    q = np.pi * alpha1 * alpha2 * (D / wavelength_km)
+    # Stable equivalent of -40 log10(sqrt(q+1)-sqrt(q)).
+    le = 40.0 * np.log10(np.sqrt(q + 1.0) + np.sqrt(q))
+    kb = max((le - 26.0) / 70.0, 0.0)
+    blended = kb * j + (1.0 - kb) * le
+    blended = max(float(blended), 0.0)
+
+    return TerrainDiffractionResult(
+        model="itu-r.p619-6-p.526-16-slant-path-diffraction",
+        mode="deterministic", edition="P.619-6/P.526-16", attenuation_db=blended,
+        components_db={"terrain_diffraction": blended}, status="partial",
+        validity={"frequency_ghz": f, "frequency_scope_ghz": [0.1, 100.0],
+                  "apparent_elevation_deg": theta,
+                  "supported_elevation_deg": [-90.0, 90.0] if allow_negative_elevation else [0.0, 90.0],
+                  "negative_elevation_opt_in": bool(allow_negative_elevation),
+                  "slant_path_length_km": D},
+        provenance={"recommendations": ["ITU-R P.619-6", "ITU-R P.526-16"],
+                    "section": "P.526-16 §4.6", "equations": [26, 31, 67, 69, 70]},
+        diagnostics={"profile_distance_along_ray_km": s, "perpendicular_obstruction_height_m": h,
+                     "bullington_v_profile": v, "dominant_sample_index": idx,
+                     "maximum_bullington_v": v_peak, "bullington_loss_db": j,
+                     "effective_plane_earth_alpha1_rad": alpha1,
+                     "effective_plane_earth_alpha2_rad": alpha2,
+                     "effective_plane_earth_loss_db": le, "blend_factor": kb,
+                     "fresnel_raise_1_over_pi_m": r_1pi_m,
+                     "effective_plane_earth_loss_unclipped_db": le},
+        warnings=("Uses caller-supplied P.619 Attachment-E ray heights projected into the P.526 slant-path frame; terrain must cover the near-terminal diffraction region.",) + (("Negative-elevation results are opt-in and potentially under-estimated over smooth beyond-line-of-sight terrain; validate against the applicable path geometry and reference method.",) if theta < 0.0 else ("Finite-width screens and statistical ducting are separate mechanisms.",)),
+        mechanism="earth_space_slant_profile", frequency_ghz=f,
+        geometry={"terrain_distance_km": x, "terrain_height_m_amsl": terrain, "ray_height_km_amsl": ray,
+                  "apparent_elevation_deg": theta, "slant_path_length_km": D},
+        applicability={"recommendation": "ITU-R P.526-16", "section": "4.6", "equations": [26, 31, 67, 69, 70]},
+    )
+
+
+def p526_finite_width_screen_diffraction_loss(
+    edge_height_m, distance_tx_km, distance_rx_km, frequency_ghz,
+) -> PropagationResult:
+    """P.526-16 §5.1 finite-width screen diffraction estimate.
+
+    The final axis of each geometry input contains exactly three edges in the
+    order ``(top, left_side, right_side)``. Heights are signed relative to the
+    direct ray (positive into its shadow); terminal-to-edge distances are km.
+    Returns both the minimum and average diffraction estimates from equations
+    (71) and (72). The two estimates represent different interference
+    assumptions and must not be interchanged silently.
+    """
+    h, d1, d2, f = np.broadcast_arrays(
+        np.asarray(edge_height_m, dtype=np.float64),
+        np.asarray(distance_tx_km, dtype=np.float64),
+        np.asarray(distance_rx_km, dtype=np.float64),
+        np.asarray(frequency_ghz, dtype=np.float64),
+    )
+    if h.ndim < 1 or h.shape[-1] != 3:
+        raise ValueError("edge geometry must have a final axis of length 3: top, left, right")
+    if any(np.any(~np.isfinite(a)) for a in (h, d1, d2, f)):
+        raise ValueError("screen geometry and frequency must be finite")
+    if np.any(d1 <= 0.0) or np.any(d2 <= 0.0):
+        raise ValueError("both terminal-to-edge distances must be positive")
+    if np.any((f < 0.1) | (f > 100.0)):
+        raise ValueError("P.619/P.526 Earth-space screen frequency scope is 0.1..100 GHz")
+    wavelength_m = 0.299792458 / f
+    d1_m, d2_m = d1 * 1000.0, d2 * 1000.0
+    v = h * np.sqrt(2.0 * (d1_m + d2_m) / (wavelength_m * d1_m * d2_m))
+    v_eff = np.maximum(v, -0.78)
+    j_db = 6.9 + 20.0 * np.log10(np.sqrt((v_eff - 0.1)**2 + 1.0) + v_eff - 0.1)
+    j_db = np.where(v <= -0.78, 0.0, np.maximum(j_db, 0.0))
+    edge_amplitude = 10.0 ** (j_db / 20.0)
+    inverse_amplitude_sum = np.sum(1.0 / edge_amplitude, axis=-1)
+    inverse_power_sum = np.sum(1.0 / edge_amplitude**2, axis=-1)
+    minimum_db = np.maximum(-20.0 * np.log10(inverse_amplitude_sum), 0.0)
+    average_db = np.maximum(-10.0 * np.log10(inverse_power_sum), 0.0)
+    return TerrainDiffractionResult(
+        model="itu-r-p.526-16-finite-width-screen-diffraction",
+        mode="deterministic", edition="16", attenuation_db=average_db,
+        components_db={"minimum_diffraction_estimate": minimum_db,
+                       "average_diffraction_estimate": average_db}, status="partial",
+        validity={"frequency_ghz": [float(np.min(f)), float(np.max(f))],
+                  "frequency_scope_ghz": [0.1, 100.0],
+                  "edge_order": ["top", "left_side", "right_side"]},
+        provenance={"recommendation": "ITU-R P.526-16", "section": "5.1",
+                    "equations": [26, 31, 71, 72]},
+        diagnostics={"diffraction_parameter_v": v, "single_edge_loss_db": j_db,
+                     "minimum_diffraction_loss_db": minimum_db,
+                     "average_diffraction_loss_db": average_db,
+                     "aggregation": "amplitude sum for minimum; power sum for average"},
+        warnings=("Three independent knife-edge contributions approximate a thin finite-width screen; edge positions and signed heights must represent the actual screen geometry.",
+                  "This is not a full-wave/UTD solution and does not model transmission through, reflection from, or material properties of the screen."),
+        mechanism="finite_width_screen", frequency_ghz=f,
+        geometry={"edge_height_m": h, "distance_tx_km": d1, "distance_rx_km": d2},
+        applicability={"recommendation": "ITU-R P.526-16", "section": "5.1", "equations": [26, 31, 71, 72]},
     )
 
 

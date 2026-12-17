@@ -182,3 +182,34 @@ ldtb = p619_ducting_enhanced_diffraction_loss(
 The numeric terrain and horizon values above are illustrative only, not a
 reference scenario. The diffraction result is a dominant-edge estimate; do
 not use it as the final model for multi-edge or rolling terrain.
+
+## Terrain profile and P.452 horizon geometry
+
+The terrain-preparation layer deliberately separates path-coordinate generation
+from the digital elevation model (DEM). For example:
+
+```python
+from pyitu import prepare_terrain_profile, p452_horizon_geometry
+
+profile = prepare_terrain_profile(
+    59.3, 18.0, 60.0, 19.0, 501,
+    terrain_sampler=my_dem_sampler,  # returns metres AMSL
+)
+horizon = p452_horizon_geometry(
+    profile.distance_km, profile.terrain_height_m_amsl,
+    tx_antenna_height_m_amsl=35.0,
+    rx_antenna_height_m_amsl=40.0,
+    effective_earth_radius_km=8500.0,
+    frequency_ghz=83.5,
+)
+# Feed these P.452-derived geometric quantities into P.619 equation (13):
+# horizon_elevation_mrad=horizon.diagnostics["horizon_elevation_mrad"]
+# horizon_distance_km=horizon.diagnostics["horizon_distance_km"]
+```
+
+This invokes P.452-18 Attachment 2 geometry only. It is not a P.452 path-loss
+calculation. For frequencies above 50 GHz, the P.452 propagation procedure's
+frequency scope is exceeded; the P.619 use here is limited to the referenced
+profile geometry and must be treated as such. The DEM sampler must return
+heights in a consistent AMSL vertical datum. Missing interior terrain samples
+are not filled automatically.

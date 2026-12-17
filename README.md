@@ -346,3 +346,8 @@ They are guards for study configuration, not propagation algorithms. Calls to
 and reference validation suite are delivered. In particular, P.452-18 must
 not be extrapolated above 50 GHz (so it is not a valid E-band substitute for
 space-to-Earth propagation).
+
+
+## Terrain and diffraction documentation
+
+See [`docs/TERRAIN_DIFFRACTION_GUIDE.md`](docs/TERRAIN_DIFFRACTION_GUIDE.md) for the P.619/P.526/P.452 usage guide, model-selection criteria, input conventions, limitations, and the `satellitic`-facing result contract. The machine-readable contract schema is [`docs/terrain-diffraction-result.schema.json`](docs/terrain-diffraction-result.schema.json).

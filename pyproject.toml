@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "pyitu"
-version = "0.12.16"
+version = "0.12.23"
 authors = [
   { name = "Richard Tjörnhammar", email = "richard.tjornhammar@gmail.com" },
 ]
@@ -29,6 +29,7 @@ plots = ["matplotlib >= 3.7"]
 test = ["pytest >= 8"]
 external-validation = ["itur >= 0.4.0"]
 jax = ["jax >= 0.4.30"]
+terrain = ["rasterio >= 1.3", "pyproj >= 3.6"]
 
 [project.urls]
 Homepage = "https://github.com/pts-rictjo/pyitu"

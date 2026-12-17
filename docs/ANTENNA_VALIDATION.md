@@ -72,3 +72,42 @@ made that the whole legacy antenna catalogue has been independently digitized
 and numerically compared to every ITU APL plot. In particular, AP8 and AP30B
 still need dense automated curve comparisons; this pass establishes the
 current F.699-9 and S.1528-1 models and documents the remaining validation gap.
+
+### ITU-R F.1245-3 (01/2019)
+
+`pyitu.antennas.f1245_3(freq, phi, D, Gmax=None, *,
+ polarization_advantage=False)` implements the main-text average co-polar
+pattern in recommends 2.1 and 2.2 for 1--86 GHz. Both D/lambda regimes
+(>100 and <=100) and the 70--86 GHz far-sidelobe branch are implemented.
+`Gmax` defaults to `20 log10(D/lambda) + 7.7 dBi` (Note 2).
+
+This is the appropriate F.1245 form for aggregate or time-varying interference
+entries, including continuously varying satellite arrival angles. It is not
+the F.699 peak-envelope pattern. The model is limited to rotationally
+symmetric antennas (Note 5) and one co-polarization (Note 4). The optional
+`polarization_advantage=True` applies Note 7's -1.7 dB effective-gain
+adjustment only within the approximate 3-dB main-beam angle; it is off by
+default and does not provide a cross-polar pattern.
+
+`pyitu.antennas.f1245_3_generalized(...)` implements the separate Annex 1
+generalized pattern for spatial-statistical analysis. It must not be silently
+substituted for the main-text average pattern: Annex 1 is described as a
+provisional model for spatial statistics involving a few interference
+entries. Both APIs reject frequencies outside 1--86 GHz.
+
+The JAX equivalents are `pyitu.jax_backend.f1245_3` and
+`f1245_3_generalized`. Host-side range/geometry validation is performed by the
+NumPy reference functions. The default JAX float32 policy gives parity within
+6e-4 dB for the tested E-band cases; applications using JAX x64 should enable
+it before constructing/tracing arrays for tighter agreement.
+
+### Explicit S.1528-1 applicability override
+
+The NumPy functions `s1528_1` and `s1528_1_orbit_class` now accept
+`allow_out_of_scope=False`. At 30 GHz and above they continue to reject by
+default. A caller may set it to `True` only when intentionally performing an
+out-of-scope extrapolation. This switch does not extend the Recommendation's
+validity, and the calling application must preserve a visible warning and
+record the requested model/revision and override in result provenance. The
+JAX kernels are numerical kernels without host-side applicability checks;
+callers must perform this explicit validation/override step before using them.

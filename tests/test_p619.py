@@ -434,3 +434,302 @@ def test_p619_p526_knife_edge_reference_v_zero_and_clearance_threshold():
     # More than the 0.6-Fresnel clearance criterion: no diffraction.
     clear = p619_terrain_diffraction_loss(d, terrain - 100.0, ray, 30.0)
     assert clear.attenuation_db == 0.0
+
+
+
+def test_p619_complete_slant_path_diffraction_blend_equations_69_70():
+    from pyitu.p619 import p619_slant_path_diffraction_loss
+    d = np.linspace(0.0, 25.0, 101)
+    ray = np.full_like(d, 0.1)
+    terrain = np.full_like(d, 100.0)
+    terrain[(d >= 8.0) & (d <= 12.0)] += 350.0
+    out = p619_slant_path_diffraction_loss(
+        d, terrain, ray, 30.0, 20.0, 1000.0)
+    assert out.attenuation_db > 0.0
+    diag = out.diagnostics
+    assert diag["maximum_bullington_v"] > -0.78
+    assert diag["effective_plane_earth_loss_db"] >= 0.0
+    assert 0.0 <= diag["blend_factor"]
+    expected = (diag["blend_factor"] * diag["bullington_loss_db"] +
+                (1.0 - diag["blend_factor"]) * diag["effective_plane_earth_loss_db"])
+    assert out.attenuation_db == pytest.approx(expected)
+    assert out.provenance["equations"] == [26, 31, 67, 69, 70]
+
+
+def test_p619_complete_slant_path_clearance_and_input_domain():
+    from pyitu.p619 import p619_slant_path_diffraction_loss
+    d = np.linspace(0.0, 10.0, 11)
+    ray = np.full_like(d, 1.0)
+    terrain = np.zeros_like(d)
+    clear = p619_slant_path_diffraction_loss(d, terrain, ray, 30.0, 30.0, 500.0)
+    assert clear.attenuation_db == 0.0
+    with pytest.raises(ValueError):
+        p619_slant_path_diffraction_loss(d, terrain, ray, 30.0, -1.0, 500.0)
+    with pytest.raises(ValueError):
+        p619_slant_path_diffraction_loss(d, terrain, ray, 30.0, 30.0, 5.0)
+
+
+def test_p619_attachment_e_to_p526_slant_path_pipeline():
+    from pyitu.p619 import (p619_beam_clearance_profile,
+                            p619_slant_path_diffraction_loss)
+    distance = np.linspace(0.0, 30.0, 301)
+    ray = p619_beam_clearance_profile(0.05, 5.0, distance).diagnostics["ray_height_km_amsl"]
+    terrain = 1000.0 * ray - 50.0
+    terrain[(distance > 8.0) & (distance < 10.0)] += 120.0
+    result = p619_slant_path_diffraction_loss(
+        distance, terrain, ray, 30.0, 5.0, 1000.0)
+    assert np.isfinite(result.attenuation_db)
+    assert result.attenuation_db > 0.0
+    assert result.diagnostics["maximum_bullington_v"] > -0.78
+
+
+def test_p452_horizon_geometry_los_and_transhorizon_and_reverse():
+    from pyitu.terrain import p452_horizon_geometry
+    d = np.linspace(0.0, 20.0, 101)
+    flat = np.zeros_like(d)
+    los = p452_horizon_geometry(d, flat, 30.0, 30.0, 8500.0, 10.0)
+    assert bool(los.diagnostics["is_transhorizon"]) is False
+    assert np.isfinite(los.diagnostics["horizon_elevation_mrad"])
+    assert 0.0 < float(los.diagnostics["horizon_distance_km"]) < 20.0
+    hill = flat.copy(); hill[45] = 900.0
+    trans = p452_horizon_geometry(d, hill, 30.0, 30.0, 8500.0, 10.0)
+    assert bool(trans.diagnostics["is_transhorizon"]) is True
+    assert float(trans.diagnostics["horizon_distance_km"]) == pytest.approx(d[45])
+    reverse = p452_horizon_geometry(d, hill, 30.0, 30.0, 8500.0, 10.0, direction="rx")
+    assert float(reverse.diagnostics["horizon_distance_km"]) == pytest.approx(d[-1]-d[45])
+
+
+def test_p452_horizon_geometry_batched_and_padded_mask():
+    from pyitu.terrain import p452_horizon_geometry
+    d = np.array([[0., 1., 2., 3., 4.], [0., 1., 2., 3., 4.]])
+    h = np.array([[0., 0., 100., 0., 0.], [0., 0., 0., 0., np.nan]])
+    mask = np.array([[1, 1, 1, 1, 1], [1, 1, 1, 1, 0]], dtype=bool)
+    out = p452_horizon_geometry(d, h, np.array([10., 10.]), np.array([10., 10.]),
+                                8500., 10., valid_mask=mask)
+    assert out.diagnostics["horizon_elevation_mrad"].shape == (2,)
+    assert np.all(np.isfinite(out.diagnostics["horizon_distance_km"]))
+
+
+def test_geodesic_profile_and_terrain_sampler_quality_control():
+    from pyitu.terrain import great_circle_profile_coordinates, prepare_terrain_profile
+    d, lat, lon = great_circle_profile_coordinates(59.3, 18.0, 60.0, 19.0, 11)
+    assert d.shape == lat.shape == lon.shape == (11,)
+    assert d[0] == 0.0 and d[-1] > 90.0
+    assert lat[0] == pytest.approx(59.3) and lat[-1] == pytest.approx(60.0)
+    profile = prepare_terrain_profile(59.3, 18.0, 60.0, 19.0, 11,
+                                      lambda la, lo: 20.0 + 2.0*la)
+    assert np.all(profile.valid)
+    assert profile.terrain_height_m_amsl.shape == (11,)
+    with pytest.raises(ValueError, match="nodata fraction"):
+        prepare_terrain_profile(59.3, 18.0, 60.0, 19.0, 11,
+                                lambda la, lo: np.where(np.arange(11) == 5, np.nan, 10.0))
+
+
+def test_p452_horizon_geometry_matches_equation_138_for_transhorizon_profile():
+    from pyitu.terrain import p452_horizon_geometry
+    d = np.array([0.0, 1.0, 2.0, 3.0])
+    h = np.array([0.0, 0.0, 250.0, 0.0])
+    ht, hr, ae = 20.0, 20.0, 8500.0
+    out = p452_horizon_geometry(d, h, ht, hr, ae, 12.0)
+    theta_i = 1000.0*np.arctan((h[2]-ht)/(1000.0*d[2])-d[2]/(2.0*ae))
+    assert float(out.diagnostics["horizon_elevation_mrad"]) == pytest.approx(theta_i, rel=1e-13)
+    assert float(out.diagnostics["horizon_distance_km"]) == pytest.approx(2.0)
+
+
+def test_p452_horizon_array_kernel_jax_jit_matches_numpy_when_available():
+    jax = pytest.importorskip("jax")
+    import jax.numpy as jnp
+    from pyitu.terrain import _p452_horizon_geometry_kernel
+    d = np.array([[0., 1., 2., 3., 4.], [0., 1., 2., 3., 4.]])
+    h = np.array([[0., 0., 250., 0., 0.], [0., 0., 0., 0., 0.]])
+    mask = np.ones_like(d, dtype=bool)
+    ht = np.array([20., 20.]); hr = np.array([20., 20.])
+    ae = np.array([8500., 8500.]); f = np.array([12., 12.])
+    expected = _p452_horizon_geometry_kernel(np, d, h, ht, hr, ae, f, mask)
+    compiled = jax.jit(lambda dd, hh, tt, rr, aa, ff, mm:
+        _p452_horizon_geometry_kernel(jnp, dd, hh, tt, rr, aa, ff, mm))
+    actual = compiled(jnp.asarray(d), jnp.asarray(h), jnp.asarray(ht),
+                      jnp.asarray(hr), jnp.asarray(ae), jnp.asarray(f), jnp.asarray(mask))
+    for got, want in zip(actual, expected):
+        np.testing.assert_allclose(np.asarray(got), np.asarray(want), rtol=2e-5, atol=2e-5)
+
+
+def test_p452_smooth_earth_profile_analysis_equations_and_distinct_heights():
+    from pyitu.terrain import p452_smooth_earth_profile_analysis
+    d = np.array([0., 1., 2., 3., 4.])
+    h = np.array([100., 110., 130., 115., 105.])
+    out = p452_smooth_earth_profile_analysis(d, h, 30., 25., 1., 1.)
+    diag = out.diagnostics
+    # Independent scalar trapezoidal evaluation of equations (147)-(150).
+    v1 = sum((d[i]-d[i-1])*(h[i]+h[i-1]) for i in range(1,len(d)))
+    v2 = sum((d[i]-d[i-1])*(h[i]*(2*d[i]+d[i-1])+h[i-1]*(d[i]+2*d[i-1])) for i in range(1,len(d)))
+    hst = (2*v1*d[-1]-v2)/d[-1]**2
+    hsr = (v2-v1*d[-1])/d[-1]**2
+    assert diag["smooth_earth_tx_amsl_m"] == pytest.approx(hst)
+    assert diag["smooth_earth_rx_amsl_m"] == pytest.approx(hsr)
+    assert diag["effective_tx_height_ducting_m"] == pytest.approx(30.+h[0]-min(hst,h[0]))
+    assert diag["effective_rx_height_ducting_m"] == pytest.approx(25.+h[-1]-min(hsr,h[-1]))
+    assert out.status == "partial"
+
+
+def test_p452_smooth_earth_profile_analysis_batched_mask_and_validation():
+    from pyitu.terrain import p452_smooth_earth_profile_analysis
+    d = np.array([[0.,1.,2.,3.,4.,4.], [0.,1.,2.,3.,4.,4.]])
+    h = np.array([[100.,110.,130.,115.,105.,np.nan], [90.,95.,100.,95.,90.,np.nan]])
+    mask = np.array([[1,1,1,1,1,0],[1,1,1,1,1,0]], dtype=bool)
+    out = p452_smooth_earth_profile_analysis(d,h,30.,25.,1.,1.,valid_mask=mask)
+    assert np.asarray(out.diagnostics["terrain_roughness_hm_m"]).shape == (2,)
+    assert np.all(np.isfinite(out.diagnostics["effective_tx_height_ducting_m"]))
+    with pytest.raises(ValueError):
+        p452_smooth_earth_profile_analysis(d,h,30.,25.,3.,3.,valid_mask=mask)
+
+
+def test_p452_smooth_earth_kernel_jax_translation_when_available():
+    jax = pytest.importorskip("jax")
+    import jax.numpy as jnp
+    from pyitu.terrain import _p452_smooth_earth_kernel
+    d = np.array([[0.,1.,2.,3.,4.]])
+    h = np.array([[100.,110.,130.,115.,105.]])
+    mask = np.ones_like(d,dtype=bool)
+    args = (d,h,mask,np.array([30.]),np.array([25.]),np.array([1.]),np.array([1.]))
+    npout = _p452_smooth_earth_kernel(np,*args)
+    jout = jax.jit(lambda dd,hh,mm,ht,hr,dlt,dlr: _p452_smooth_earth_kernel(jnp,dd,hh,mm,ht,hr,dlt,dlr))(*map(jnp.asarray,args))
+    for a,b in zip(npout,jout):
+        np.testing.assert_allclose(np.asarray(a),b,rtol=1e-10,atol=1e-10)
+
+
+def test_terrain_sampling_count_quality_and_station_surroundings():
+    from pyitu.terrain_sources import (recommended_profile_sample_count,
+        TerrainProfileQuality, assess_terrain_profile_quality, StationSurroundings)
+    from pyitu.terrain import TerrainProfile
+    assert recommended_profile_sample_count(10.0, 30.0) == 335
+    assert recommended_profile_sample_count(10.0, 30.0, max_samples=100) == 100
+    p = TerrainProfile(np.array([0., .03, .06, .09]), np.zeros(4), np.zeros(4),
+        np.array([10., 12., 500., 15.]), np.array([1, 1, 1, 1], bool), {})
+    qc = assess_terrain_profile_quality(p, dem_resolution_m=30., abrupt_step_threshold_m=100.)
+    assert isinstance(qc, TerrainProfileQuality)
+    assert qc.abrupt_step_indices == (2, 3)
+    assert "large adjacent terrain steps" in qc.warnings[-1]
+    assert isinstance(StationSurroundings, type)
+
+
+def test_rasterio_terrain_source_reprojects_and_samples_with_explicit_vertical_datum():
+    rasterio = pytest.importorskip("rasterio")
+    from rasterio.io import MemoryFile
+    from rasterio.transform import from_origin
+    from pyproj import Transformer
+    from pyitu.terrain_sources import RasterioTerrainSource, prepare_raster_terrain_profile, sample_station_surroundings
+    data = np.arange(100, dtype=np.float32).reshape(10, 10) + 100.
+    profile = {"driver":"GTiff", "height":10, "width":10, "count":1,
+               "dtype":"float32", "crs":"EPSG:32633",
+               "transform":from_origin(500000., 6600000., 30., 30.), "nodata":-9999.}
+    with MemoryFile() as mem:
+        with mem.open(**profile) as ds:
+            ds.write(data, 1)
+        with RasterioTerrainSource(mem.name, vertical_datum="EVRF2019") as source:
+            assert source.resolution_m == pytest.approx(30., rel=1e-6)
+            tr = Transformer.from_crs("EPSG:32633", "EPSG:4326", always_xy=True)
+            lon0, lat0 = tr.transform(500015., 6599985.)
+            value = source.sample(np.array([lat0]), np.array([lon0]))
+            assert value.shape == (1,) and np.isfinite(value[0])
+            # A local path entirely within the test raster exercises endpoint-inclusive sampling.
+            lon1, lat1 = tr.transform(500255., 6599985.)
+            path = prepare_raster_terrain_profile(source, lat0, lon0, lat1, lon1, max_samples=12)
+            assert path.terrain_height_m_amsl.shape == (9,)
+            assert path.diagnostics["vertical_datum"] == "EVRF2019"
+            around = sample_station_surroundings(source, lat0, lon0, radii_m=(30., 60.), azimuth_count=8)
+            assert around.terrain_height_m_amsl.shape == (2, 8)
+            assert "not inserted" in around.diagnostics["relationship_to_path_profile"]
+
+
+def test_rasterio_terrain_source_requires_declared_vertical_datum():
+    from pyitu.terrain_sources import RasterioTerrainSource
+    with pytest.raises(ValueError, match="vertical_datum"):
+        RasterioTerrainSource("not-opened.tif", vertical_datum="")
+    with pytest.raises(ValueError, match="ellipsoidal"):
+        RasterioTerrainSource("not-opened.tif", vertical_datum="WGS84 ellipsoidal")
+
+
+def test_p526_finite_width_screen_equations_71_72_and_edge_order():
+    from pyitu import p526_finite_width_screen_diffraction_loss
+    h = np.array([25.0, 10.0, 15.0])
+    d1 = np.array([2.0, 2.2, 1.8])
+    d2 = np.array([8.0, 7.8, 8.2])
+    f = 10.0
+    out = p526_finite_width_screen_diffraction_loss(h, d1, d2, f)
+    wavelength = 0.299792458 / f
+    v = h * np.sqrt(2.0 * ((d1+d2)*1000.0) /
+                    (wavelength * d1*1000.0 * d2*1000.0))
+    j = 6.9 + 20*np.log10(np.sqrt((v-0.1)**2+1.0)+v-0.1)
+    j = np.maximum(j, 0.0)
+    inv_a = np.sum(10.0**(-j/20.0))
+    inv_p = np.sum(10.0**(-j/10.0))
+    assert float(out.diagnostics["minimum_diffraction_loss_db"]) == pytest.approx(-20*np.log10(inv_a))
+    assert float(out.diagnostics["average_diffraction_loss_db"]) == pytest.approx(-10*np.log10(inv_p))
+    assert out.provenance["equations"] == [26, 31, 71, 72]
+    assert out.status == "partial"
+
+
+def test_p526_finite_width_screen_batching_and_validation():
+    from pyitu import p526_finite_width_screen_diffraction_loss
+    h = np.array([[20., 5., 8.], [30., 12., 15.]])
+    d1 = np.array([2., 3., 2.5])
+    d2 = np.array([8., 7., 7.5])
+    out = p526_finite_width_screen_diffraction_loss(h, d1, d2, np.array([10., 20.])[:, None])
+    assert out.attenuation_db.shape == (2,)
+    with pytest.raises(ValueError, match="final axis of length 3"):
+        p526_finite_width_screen_diffraction_loss([1., 2.], [1., 1.], [2., 2.], 10.)
+    with pytest.raises(ValueError, match="positive"):
+        p526_finite_width_screen_diffraction_loss([1., 2., 3.], [1., 0., 1.], 2., 10.)
+
+
+def test_p619_slant_path_negative_elevation_requires_explicit_opt_in():
+    from pyitu import p619_slant_path_diffraction_loss
+    d = np.array([0., 1., 2., 3.])
+    terrain = np.array([0., 100., 110., 0.])
+    ray = np.array([0.05, 0.04, 0.03, 0.02])
+    with pytest.raises(ValueError, match="allow_negative_elevation=True"):
+        p619_slant_path_diffraction_loss(d, terrain, ray, 10., -3., 100.)
+    out = p619_slant_path_diffraction_loss(
+        d, terrain, ray, 10., -3., 100., allow_negative_elevation=True)
+    assert out.validity["apparent_elevation_deg"] == -3.0
+    assert out.validity["negative_elevation_opt_in"] is True
+    assert any("Negative-elevation" in w for w in out.warnings)
+
+
+def test_p619_slant_path_positive_elevation_default_contract_unchanged():
+    from pyitu import p619_slant_path_diffraction_loss
+    d = np.array([0., 1., 2., 3.])
+    terrain = np.array([0., 100., 110., 0.])
+    ray = np.array([0.05, 0.04, 0.03, 0.02])
+    out = p619_slant_path_diffraction_loss(d, terrain, ray, 10., 5., 100.)
+    assert out.validity["negative_elevation_opt_in"] is False
+    assert out.validity["supported_elevation_deg"] == [0.0, 90.0]
+
+
+def test_terrain_profile_nodata_policy_is_explicit_bounded_and_non_mutating():
+    from pyitu import TerrainProfile, resolve_terrain_profile_nodata
+    d = np.arange(6, dtype=float)
+    h = np.array([10., 20., np.nan, np.nan, 50., 60.])
+    valid = np.isfinite(h)
+    profile = TerrainProfile(d, d*0+59., d*0+18., h, valid, {"source": "synthetic"})
+    with pytest.raises(ValueError, match="choose an explicit"):
+        resolve_terrain_profile_nodata(profile)
+    with pytest.raises(ValueError, match="requires max_gap_samples"):
+        resolve_terrain_profile_nodata(profile, policy="linear")
+    with pytest.raises(ValueError, match="exceeds max_gap_samples"):
+        resolve_terrain_profile_nodata(profile, policy="linear", max_gap_samples=1)
+    out = resolve_terrain_profile_nodata(profile, policy="linear", max_gap_samples=2)
+    np.testing.assert_allclose(out.terrain_height_m_amsl, [10., 20., 30., 40., 50., 60.])
+    assert np.all(out.valid)
+    assert out.diagnostics["filled_sample_indices"] == [2, 3]
+    assert np.isnan(profile.terrain_height_m_amsl[2])
+
+
+def test_terrain_profile_nodata_policy_never_extrapolates_endpoints():
+    from pyitu import TerrainProfile, resolve_terrain_profile_nodata
+    h = np.array([np.nan, 20., 30.])
+    profile = TerrainProfile(np.array([0., 1., 2.]), np.array([1., 1., 1.]),
+        np.array([2., 2., 2.]), h, np.isfinite(h), {})
+    with pytest.raises(ValueError, match="does not extrapolate"):
+        resolve_terrain_profile_nodata(profile, policy="linear", max_gap_samples=2)

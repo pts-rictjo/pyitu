@@ -477,14 +477,6 @@ non-GSO satellites operating in FSS below 30 GHz. Recommends 1.2
     G = np.max([G1, G2, G3, G4, G5])
     return ( G )
 
-
-if __name__=='__main__':
-
-    print("ANTENNAS")
-    help()
-    print ( p465( freq=2 , phi=15 , D=1.0 , bVerbose=True ) )
-
-
 # Explicit versioned aliases for reproducibility.
 f699_8 = f699
 s1528_0 = s1528

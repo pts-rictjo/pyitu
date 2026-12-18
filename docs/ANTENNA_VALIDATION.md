@@ -95,7 +95,7 @@ substituted for the main-text average pattern: Annex 1 is described as a
 provisional model for spatial statistics involving a few interference
 entries. Both APIs reject frequencies outside 1--86 GHz.
 
-The JAX equivalents are `pyitu.jax_backend.f1245_3` and
+Additional regression coverage checks the exact 70 GHz branch selection, the D/lambda = 100 boundary (which belongs to recommends 2.2), broadcasted frequency/angle arrays, and invalid explicit peak gains. These are numerical/domain checks; they do not replace independent measured-pattern validation.\n\nThe JAX equivalents are `pyitu.jax_backend.f1245_3` and
 `f1245_3_generalized`. Host-side range/geometry validation is performed by the
 NumPy reference functions. The default JAX float32 policy gives parity within
 6e-4 dB for the tested E-band cases; applications using JAX x64 should enable
